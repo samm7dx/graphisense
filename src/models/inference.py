@@ -20,6 +20,7 @@ import pandas as pd
 
 from src.preprocessing.image_loader import load_image_with_grayscale
 from src.features.handwriting_features import extract_handwriting_features
+from src.models.image_geometry import assess_image_geometry
 
 DEFAULT_MODEL_PATH = _REPO_ROOT / "outputs" / "models" / "model_pipeline.joblib"
 DEFAULT_METADATA_PATH = _REPO_ROOT / "outputs" / "models" / "model_metadata.json"
@@ -135,7 +136,7 @@ def predict_handwriting(
     3. Extracts all static handwriting features.
     4. Selects and orders the exact feature vector expected by the saved model.
     5. Evaluates the fitted pipeline (never retraining or fitting on input).
-    6. Returns predicted label, model probability estimates, and feature values.
+    6. Returns the predicted label, uncalibrated model scores, and feature values.
 
     Parameters
     ----------
@@ -156,7 +157,7 @@ def predict_handwriting(
         - 'image_path': Path to the input image.
         - 'predicted_label': 'PD' or 'LPD'.
         - 'predicted_class_index': 1 (PD) or 0 (LPD).
-        - 'class_probabilities': {'LPD': float, 'PD': float}.
+        - 'class_probabilities': uncalibrated {'LPD': float, 'PD': float} model scores.
         - 'features_used': Dict of numerical features passed to the model.
         - 'all_extracted_features': Dict of all 25 static features.
         - 'model_metadata': Metadata dictionary from training.
@@ -194,6 +195,11 @@ def predict_handwriting(
     # 1. Load trained model pipeline and schema metadata
     pipeline, metadata = load_saved_model(
         model_path=model_path, metadata_path=metadata_path
+    )
+    input_domain = assess_image_geometry(
+        original_img.shape[1],
+        original_img.shape[0],
+        metadata.get("training_image_geometry"),
     )
 
     # 3. Extract static handwriting features
@@ -251,6 +257,8 @@ def predict_handwriting(
         "predicted_label": predicted_label,
         "predicted_class_index": pred_idx,
         "class_probabilities": prob_dict,
+        "input_domain": input_domain,
+        "input_domain_warning": input_domain["warning"],
         "features_used": features_ordered,
         "all_extracted_features": all_features,
         "model_metadata": {
@@ -262,7 +270,7 @@ def predict_handwriting(
         },
         "disclaimer": (
             "GraphiSense is an academic research and screening-support baseline. "
-            "Predicted probabilities are statistical model estimates, not clinical "
-            "risk scores or a medical diagnosis of dysgraphia."
+            "Class scores are uncalibrated statistical model estimates, not real-world "
+            "or clinical probabilities, risk scores, or a medical diagnosis."
         ),
     }

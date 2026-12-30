@@ -14,6 +14,7 @@ from src.models.train_evaluate import (
     FEATURE_SET_B,
     build_pipeline,
     evaluate_model_cv,
+    generate_model_evaluation_report,
     load_feature_dataset,
     run_all_evaluations,
     train_and_save_final_model,
@@ -51,6 +52,27 @@ def test_build_pipeline_types():
         build_pipeline("unsupported_classifier")
 
 
+def test_evaluation_report_matches_active_pipeline_and_dataset(tmp_path: Path):
+    """Keep generated evaluation documentation aligned with the configured models."""
+    report_path = tmp_path / "model_evaluation_report.md"
+    dataset_root = Path("data") / "DATASET DYSGRAPHIA HANDWRITING"
+
+    generate_model_evaluation_report(
+        pd.DataFrame(),
+        {},
+        report_path,
+        dataset_root=dataset_root,
+    )
+
+    report = report_path.read_text(encoding="utf-8")
+    assert "`data/DATASET DYSGRAPHIA HANDWRITING`" in report
+    assert "n_estimators=300" in report
+    assert "max_depth=12" in report
+    assert "min_samples_split=2" in report
+    assert "class_weight='balanced_subsample'" in report
+    assert "n_estimators=100" not in report
+
+
 def test_load_feature_dataset_reports_missing_file(tmp_path: Path):
     with pytest.raises(FileNotFoundError, match="Run 'python -m src.features.build_feature_dataset'"):
         load_feature_dataset(tmp_path / "missing.csv")
@@ -60,6 +82,8 @@ def test_training_saves_inference_artifacts(tmp_path: Path):
     """Training on a temporary synthetic feature table saves the inference contract."""
     values = np.arange(10 * len(FEATURE_SET_B), dtype=float).reshape(10, len(FEATURE_SET_B))
     feature_table = pd.DataFrame(values, columns=FEATURE_SET_B)
+    feature_table["image_width"] = 600 + np.arange(10)
+    feature_table["image_height"] = 100 + np.arange(10)
     feature_table["class_label"] = ["LPD"] * 5 + ["PD"] * 5
     feature_table["status"] = "SUCCESS"
     csv_path = tmp_path / "features.csv"
@@ -76,6 +100,7 @@ def test_training_saves_inference_artifacts(tmp_path: Path):
     pipeline, metadata = load_saved_model(model_path, metadata_path)
     assert hasattr(pipeline, "predict")
     assert metadata["feature_names"] == FEATURE_SET_A
+    assert metadata["training_image_geometry"]["width_px"] == {"min": 600, "max": 609}
 
 
 def test_feature_sets_validity(sample_dataset):

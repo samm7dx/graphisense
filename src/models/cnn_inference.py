@@ -23,6 +23,7 @@ from src.models.cnn_model import (
     load_checkpoint,
 )
 from src.models.cnn_paths import resolve_cnn_checkpoint
+from src.models.image_geometry import assess_image_geometry
 
 
 DEFAULT_CHECKPOINT_DIR = _REPO_ROOT / "outputs" / "models" / "cnn"
@@ -130,6 +131,13 @@ class CNNInference:
             "LPD": float(probabilities[0]),
             "PD": float(probabilities[1]),
         }
+        with Image.open(image_path) as image:
+            width, height = image.size
+        input_domain = assess_image_geometry(
+            width,
+            height,
+            self.metadata.get("config", {}).get("training_image_geometry"),
+        )
 
         result = {
             "image_path": str(Path(image_path).resolve()),
@@ -139,10 +147,12 @@ class CNNInference:
             "checkpoint": str(self.checkpoint_path),
             "device": str(self.device),
             "image_size": self.image_size,
+            "input_domain": input_domain,
+            "input_domain_warning": input_domain["warning"],
             "disclaimer": (
                 "GraphiSense CNN is an academic research prototype. "
-                "Predicted probabilities are statistical model estimates, not clinical "
-                "risk scores or a medical diagnosis of dysgraphia."
+                "Class scores are uncalibrated model outputs, not real-world or clinical "
+                "probabilities, risk scores, or a medical diagnosis."
             ),
         }
 

@@ -39,6 +39,7 @@ from src.models.cnn_model import (
     get_model_summary,
     save_checkpoint,
 )
+from src.models.image_geometry import geometry_bounds_from_paths
 
 
 def train_epoch(
@@ -295,6 +296,9 @@ def train_model(
     )
 
     print(f"Train: {len(train_indices)}, Val: {len(val_indices)}, Test: {len(test_indices)}")
+    training_image_geometry = geometry_bounds_from_paths(
+        [image_paths[index] for index in train_indices]
+    )
 
     # Create datasets with appropriate transforms
     train_dataset = HandwritingDataset(
@@ -342,6 +346,7 @@ def train_model(
         "freeze_backbone": freeze_backbone,
         "dropout": dropout,
         "dataset_manifest_sha256": dataset_fingerprint,
+        "training_image_geometry": training_image_geometry,
         "split_strategy": "stratified_image_level",
         "writer_independent": False,
     }
@@ -450,6 +455,7 @@ def train_model(
                     "dropout": dropout,
                     "seed": seed,
                     "dataset_manifest_sha256": dataset_fingerprint,
+                    "training_image_geometry": training_image_geometry,
                     "split_strategy": "stratified_image_level",
                     "writer_independent": False,
                 },

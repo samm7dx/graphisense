@@ -25,7 +25,7 @@ GraphiSense is an experimental academic research prototype designed to investiga
 
 ## Important Scientific & Ethical Safeguards
 
-1. **Screening Support, Not Clinical Diagnosis**: GraphiSense is an academic research prototype. Outputs and probability scores are statistical estimates on a specific experimental dataset; they **do not constitute medical, clinical, psychiatric, or educational diagnoses**, nor do they replace licensed multidisciplinary clinical assessments.
+1. **Screening Support, Not Clinical Diagnosis**: GraphiSense is an academic research prototype. Outputs and model scores are statistical estimates on a specific experimental dataset; they **do not constitute medical, clinical, psychiatric, or educational diagnoses**, nor do they replace licensed multidisciplinary clinical assessments.
 
 2. **Dataset Label Nature**: Dataset labels (`PD` for Potential Dysgraphia, `LPD` for Low Potential Dysgraphia) represent research dataset categories from the original data collector, not independently verified clinical diagnoses.
 
@@ -35,7 +35,9 @@ GraphiSense is an experimental academic research prototype designed to investiga
 
 5. **Generalization**: Predictions on training or validation samples must not be presented as evidence of clinical generalization to unconstrained handwriting or diverse classroom populations.
 
-6. **Metric Interpretation**: CNN test metrics use the saved image-level split and research labels. A dataset-content fingerprint improves reproducibility, but Brier scores and reliability curves do not calibrate the model or establish clinical validity.
+6. **Metric Interpretation**: CNN test metrics use the saved image-level split and research labels. RF `predict_proba` and CNN softmax outputs are uncalibrated model scores, not calibrated real-world or clinical probabilities. A dataset-content fingerprint improves reproducibility, but Brier scores and reliability curves do not calibrate the model or establish clinical validity.
+
+7. **Input Domain**: Inference compares image width, height, and aspect ratio with the observed training-image ranges and warns when any value is outside them. This check is limited to geometry; an in-range image is not proof that the sample matches the training domain.
 
 ---
 

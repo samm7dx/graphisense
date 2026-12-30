@@ -35,13 +35,16 @@ def render_prediction_results(result: dict):
     all_features = result.get("all_extracted_features", {})
     meta = result.get("model_metadata", {})
 
+    if result.get("input_domain_warning"):
+        st.warning(result["input_domain_warning"])
+
     # Prediction card
     if label == "PD":
         st.markdown(
             f"""
             <div class="pred-card pred-card-pd">
                 <strong>Model Prediction:</strong> Potential Dysgraphia (PD)<br>
-                <strong>Estimated Probability:</strong> PD: <strong>{probs['PD']:.1%}</strong> &nbsp;|&nbsp; LPD: <strong>{probs['LPD']:.1%}</strong>
+                <strong>Uncalibrated model score:</strong> PD: <strong>{probs['PD']:.1%}</strong> &nbsp;|&nbsp; LPD: <strong>{probs['LPD']:.1%}</strong>
             </div>
             """,
             unsafe_allow_html=True,
@@ -51,7 +54,7 @@ def render_prediction_results(result: dict):
             f"""
             <div class="pred-card pred-card-lpd">
                 <strong>Model Prediction:</strong> Low Potential Dysgraphia (LPD)<br>
-                <strong>Estimated Probability:</strong> LPD: <strong>{probs['LPD']:.1%}</strong> &nbsp;|&nbsp; PD: <strong>{probs['PD']:.1%}</strong>
+                <strong>Uncalibrated model score:</strong> LPD: <strong>{probs['LPD']:.1%}</strong> &nbsp;|&nbsp; PD: <strong>{probs['PD']:.1%}</strong>
             </div>
             """,
             unsafe_allow_html=True,
@@ -64,6 +67,10 @@ def render_prediction_results(result: dict):
         width="stretch",
         key="probability_gauge_main",
         config={"displayModeBar": False},
+    )
+    st.caption(
+        "Scores are uncalibrated model outputs, not real-world or clinical probabilities. "
+        "A geometry match alone does not guarantee the input matches the training domain."
     )
 
     # Side-by-side compact image previews
