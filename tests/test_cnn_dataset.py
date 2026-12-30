@@ -31,8 +31,7 @@ class TestDatasetDiscovery:
 
     def test_direct_root_discovery(self, tmp_path: Path):
         """Test discovery when class folders are directly under root."""
-        # Create class folders directly under root
-        for folder_name in CLASS_TO_IDX.keys():
+        for folder_name in ("Potential Dysgraphia", "Low Potential Dysgraphia"):
             class_dir = tmp_path / folder_name
             class_dir.mkdir()
             create_synthetic_image(class_dir / "sample1.jpg")
@@ -43,7 +42,7 @@ class TestDatasetDiscovery:
         assert len(paths) == 4  # 2 images per class
         assert labels.count(0) == 2  # LPD
         assert labels.count(1) == 2  # PD
-        # Check all images are from correct class folders
+        # Check all images are from the canonical class pair.
         for path, label in zip(paths, labels):
             expected_folder = "Low Potential Dysgraphia" if label == 0 else "Potential Dysgraphia"
             assert expected_folder in str(path)
@@ -54,7 +53,7 @@ class TestDatasetDiscovery:
         dataset_dir = tmp_path / "handwriting" / "extracted" / "DATASET DYSGRAPHIA HANDWRITING"
         dataset_dir.mkdir(parents=True)
         
-        for folder_name in CLASS_TO_IDX.keys():
+        for folder_name in ("Potential Dysgraphia", "Low Potential Dysgraphia"):
             class_dir = dataset_dir / folder_name
             class_dir.mkdir()
             create_synthetic_image(class_dir / "sample1.jpg")
@@ -94,7 +93,7 @@ class TestDatasetDiscovery:
         for dataset_name in ["Dataset_A", "Dataset_B"]:
             dataset_dir = tmp_path / dataset_name
             dataset_dir.mkdir()
-            for folder_name in CLASS_TO_IDX.keys():
+            for folder_name in ("Potential Dysgraphia", "Low Potential Dysgraphia"):
                 class_dir = dataset_dir / folder_name
                 class_dir.mkdir()
                 create_synthetic_image(class_dir / "sample1.jpg")
@@ -108,7 +107,7 @@ class TestDatasetDiscovery:
         for dataset_name in ["Dataset_A", "Dataset_B"]:
             dataset_dir = tmp_path / dataset_name
             dataset_dir.mkdir()
-            for folder_name in CLASS_TO_IDX.keys():
+            for folder_name in ("Potential Dysgraphia", "Low Potential Dysgraphia"):
                 class_dir = dataset_dir / folder_name
                 class_dir.mkdir()
                 create_synthetic_image(class_dir / "sample1.jpg")
@@ -136,7 +135,7 @@ class TestDatasetDiscovery:
 
     def test_unsupported_extension_ignored(self, tmp_path: Path):
         """Test that unsupported file extensions are ignored."""
-        for folder_name in CLASS_TO_IDX.keys():
+        for folder_name in ("Potential Dysgraphia", "Low Potential Dysgraphia"):
             class_dir = tmp_path / folder_name
             class_dir.mkdir()
             create_synthetic_image(class_dir / "sample1.jpg")
@@ -149,6 +148,37 @@ class TestDatasetDiscovery:
         assert len(paths) == 2
         for path in paths:
             assert path.suffix.lower() in SUPPORTED_EXTENSIONS
+
+    def test_direct_dataset_is_shared_and_nested_dataset_ignored(self, tmp_path: Path):
+        """A direct data/raw pair wins over supplementary nested datasets."""
+        direct_pd = tmp_path / "Potential Dysgraphia"
+        direct_lpd = tmp_path / "Low Potential Dysgraphia"
+        nested_pd = tmp_path / "dataset2" / "Dysgraphia"
+        nested_lpd = tmp_path / "dataset2" / "Normal"
+        for folder in (direct_pd, direct_lpd, nested_pd, nested_lpd):
+            folder.mkdir(parents=True)
+            create_synthetic_image(folder / "sample.jpg")
+
+        paths, labels = discover_dataset(tmp_path)
+
+        assert len(paths) == 2
+        assert set(labels) == {0, 1}
+        assert all("dataset2" not in str(path) for path in paths)
+
+    def test_multiple_direct_class_pairs_are_rejected(self, tmp_path: Path):
+        """Training must not silently merge direct pairs from different sources."""
+        for folder_name in (
+            "Potential Dysgraphia",
+            "Low Potential Dysgraphia",
+            "Dysgraphia",
+            "Normal",
+        ):
+            folder = tmp_path / folder_name
+            folder.mkdir()
+            create_synthetic_image(folder / "sample.jpg")
+
+        with pytest.raises(ValueError, match="Multiple class-folder pairs"):
+            discover_dataset(tmp_path)
 
 
 if __name__ == "__main__":
