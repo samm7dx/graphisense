@@ -1,5 +1,7 @@
 """Upload and input component for GraphiSense."""
 
+import hashlib
+
 import streamlit as st
 from pathlib import Path
 
@@ -90,27 +92,39 @@ def render_preprocessing_preview(image_bytes, polarity_choice) -> bool:
     if image_bytes is None:
         return False
 
-    # Check if we need to re-preprocess
-    need_preprocess = (
-        st.session_state.get("analyzed_image_name") != st.session_state.get("image_name")
-        or st.session_state.get("analyzed_polarity") != polarity_choice
-        or "preprocessed" not in st.session_state
-    )
+    image_fingerprint = hashlib.sha256(image_bytes).hexdigest()
+    current_input = (image_fingerprint, polarity_choice)
+    previous_input = st.session_state.get("preprocessed_input")
+    if previous_input != current_input:
+        for key in (
+            "inference_result",
+            "analyzed_input",
+            "preprocessed",
+            "preproc_stages",
+            "preproc_viewer_stage",
+        ):
+            st.session_state.pop(key, None)
 
-    if need_preprocess:
-        st.session_state.pop("inference_result", None)
+    # Check if we need to re-preprocess
+    need_preprocess = st.session_state.get("preprocessed_input") != current_input
 
     try:
-        with st.spinner("Preprocessing..."):
-            rgb_preview, gray_preview, mask_preview, is_light_detected = load_and_preprocess_image(
-                image_bytes, polarity=polarity_choice
-            )
-        st.session_state["preprocessed"] = {
-            "rgb": rgb_preview,
-            "gray": gray_preview,
-            "mask": mask_preview,
-            "is_light": is_light_detected,
-        }
+        if need_preprocess:
+            with st.spinner("Preprocessing..."):
+                rgb_preview, gray_preview, mask_preview, is_light_detected = load_and_preprocess_image(
+                    image_bytes, polarity=polarity_choice
+                )
+            st.session_state["preprocessed"] = {
+                "rgb": rgb_preview,
+                "gray": gray_preview,
+                "mask": mask_preview,
+                "is_light": is_light_detected,
+            }
+            st.session_state["preprocessed_input"] = current_input
+        else:
+            preview = st.session_state["preprocessed"]
+            rgb_preview = preview["rgb"]
+            is_light_detected = preview["is_light"]
         h, w = rgb_preview.shape[:2]
         mode_desc = "Light background" if is_light_detected else "Dark background"
         st.caption(f"**Loaded**: `{st.session_state.get('image_name', 'sample.png')}`  |  `{w}×{h}` px  |  Detected: `{mode_desc}`")

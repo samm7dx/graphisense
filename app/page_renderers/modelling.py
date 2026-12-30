@@ -1,5 +1,7 @@
 """Modelling page - Main landing page with upload and prediction workspace."""
 
+import hashlib
+
 import streamlit as st
 
 from app.services import (
@@ -37,16 +39,18 @@ def render_modelling_page():
     )
 
     is_cnn = "CNN" in model_choice
+    model_key = "cnn" if is_cnn else "random_forest"
+    if st.session_state.get("selected_model") != model_key:
+        st.session_state.pop("inference_result", None)
+        st.session_state.pop("analyzed_input", None)
+        st.session_state["selected_model"] = model_key
 
     if is_cnn and not cnn_available:
-        st.error(f"⚠️ **CNN model not available.** {cnn_msg}")
-        st.info("""
-        To enable CNN analysis:
-        1. Place the supplementary dataset under `data/raw/dataset2/Normal and Dysgraphia/`
-        2. Run training: `python -m src.models.cnn_train --dataset-root "data/raw/dataset2/Normal and Dysgraphia/Train" --output-dir outputs/models/cnn_dysgraphia`
-        3. The best checkpoint will be saved to `outputs/models/cnn_dysgraphia/checkpoints/best_model.pt`
-        """)
-        st.stop()
+        st.info(
+            "Place one PD/LPD class-folder pair under `data/raw/`, then train the CNN "
+            "with `python -m src.models.cnn_train --dataset-root data/raw --output-dir outputs/models/cnn`. "
+            "Both models use the same selected dataset."
+        )
 
     # Show model availability
     if is_cnn:
@@ -56,14 +60,28 @@ def render_modelling_page():
             st.error("CNN model not available")
     else:
         if model_available:
-            st.success(f"✅ Random Forest model loaded")
+            st.success("✅ Random Forest model loaded")
         else:
-            st.warning("Random Forest model not available")
+            st.warning(f"Random Forest model not available: {model_msg}")
+            st.info(
+                "After placing one PD/LPD class-folder pair under `data/raw/`, run "
+                "`python -m src.models.train_evaluate` to rebuild features and generate the Random Forest model and metrics."
+            )
 
     st.divider()
 
     # Input section (same for both models)
     image_bytes, image_name, polarity_choice = render_upload_section()
+    if image_bytes is None:
+        for key in (
+            "inference_result",
+            "analyzed_input",
+            "preprocessed",
+            "preprocessed_input",
+            "preproc_stages",
+            "preproc_viewer_stage",
+        ):
+            st.session_state.pop(key, None)
 
     # Preprocessing preview
     preprocessed = None
@@ -81,34 +99,37 @@ def render_modelling_page():
             can_analyze = model_available
             error_msg = "Cannot analyze: Random Forest model not available. Complete training steps in README.md first."
 
-        if st.button(button_label, type="primary", width="stretch"):
-            if not can_analyze:
-                st.error(error_msg)
-            else:
-                st.session_state.pop("inference_result", None)
-                with st.spinner(f"Running {'CNN/ResNet' if is_cnn else 'Random Forest'} inference..."):
-                    try:
-                        if is_cnn:
-                            result = run_cnn_inference(
-                                image_input=image_bytes,
-                                filename=image_name,
-                            )
-                        else:
-                            result = run_rf_inference(
-                                image_input=image_bytes,
-                                filename=image_name,
-                                polarity=polarity_choice,
-                            )
-                        st.session_state["inference_result"] = result
-                        st.session_state["analyzed_image_name"] = image_name
-                        st.session_state["analyzed_polarity"] = polarity_choice
-                        st.rerun()
-                    except FileNotFoundError as e:
-                        st.error(f"Required file not found: {e}")
-                    except ValueError as e:
-                        st.error(f"Input validation error: {e}")
-                    except Exception as e:
-                        st.error(f"Inference failed: {type(e).__name__} — {e}")
+        if not can_analyze:
+            st.button(button_label, type="primary", width="stretch", disabled=True)
+            st.caption(error_msg)
+        elif st.button(button_label, type="primary", width="stretch"):
+            input_fingerprint = hashlib.sha256(image_bytes).hexdigest()
+            with st.spinner(f"Running {'CNN/ResNet' if is_cnn else 'Random Forest'} inference..."):
+                try:
+                    if is_cnn:
+                        result = run_cnn_inference(
+                            image_input=image_bytes,
+                            filename=image_name,
+                        )
+                    else:
+                        result = run_rf_inference(
+                            image_input=image_bytes,
+                            filename=image_name,
+                            polarity=polarity_choice,
+                        )
+                    st.session_state["inference_result"] = result
+                    st.session_state["analyzed_input"] = (
+                        input_fingerprint,
+                        polarity_choice,
+                        model_key,
+                    )
+                    st.rerun()
+                except FileNotFoundError as e:
+                    st.error(f"Required file not found: {e}")
+                except ValueError as e:
+                    st.error(f"Input validation error: {e}")
+                except Exception as e:
+                    st.error(f"Inference failed: {type(e).__name__} — {e}")
 
     elif image_bytes is None:
         render_empty_state()
@@ -116,6 +137,15 @@ def render_modelling_page():
     # Results area
     result = st.session_state.get("inference_result")
     preprocessed = st.session_state.get("preprocessed")
+    if image_bytes is not None and result is not None:
+        expected_input = (
+            hashlib.sha256(image_bytes).hexdigest(),
+            polarity_choice,
+            model_key,
+        )
+        if st.session_state.get("analyzed_input") != expected_input:
+            result = None
+            st.session_state.pop("inference_result", None)
 
     if result is None:
         if preprocessed is not None:
