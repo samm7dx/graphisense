@@ -40,6 +40,7 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
 from src.dataset_discovery import get_default_dataset_root
+from src.models.image_geometry import geometry_bounds_from_dimensions
 
 
 # Reduced static feature subset (formerly Feature Set A)
@@ -464,9 +465,19 @@ def generate_model_evaluation_report(
     summary_df: pd.DataFrame,
     all_results: Dict[str, Any],
     report_path: Path,
+    dataset_root: Optional[Union[str, Path]] = None,
 ) -> None:
     """Generate a rigorous markdown report documenting baseline evaluation results and caveats."""
     report_path.parent.mkdir(parents=True, exist_ok=True)
+
+    lr_params = build_pipeline("logistic_regression").named_steps["clf"].get_params()
+    rf_params = build_pipeline("random_forest").named_steps["clf"].get_params()
+    dataset_description = (
+        f"`{Path(dataset_root).as_posix()}`"
+        if dataset_root is not None
+        else "the selected PD/LPD class-folder pair returned by "
+        "`get_default_dataset_root`"
+    )
 
     # Build summary table rows
     table_rows = []
@@ -486,12 +497,12 @@ def generate_model_evaluation_report(
 
 ## 1. Experimental Setup & Protocol
 
-- **Dataset**: Selected PD/LPD class-folder pair under `data/raw`.
+- **Dataset root**: {dataset_description}
 - **Evaluation Strategy**: 5-Fold Stratified Cross-Validation (`random_state=42`).
 - **Data Leakage Prevention**: All feature scaling (`StandardScaler`) is enclosed within scikit-learn `Pipeline` objects, ensuring scalers are fit strictly on training folds and applied out-of-fold to validation folds.
 - **Evaluated Models**:
-  1. **Logistic Regression**: Linear regularized baseline (`C=1.0`, `solver='lbfgs'`, with `StandardScaler`).
-  2. **Random Forest**: Non-linear ensemble baseline (`n_estimators=100`, `max_depth=5`, `min_samples_split=4`).
+  1. **Logistic Regression**: Linear regularized baseline (`C={lr_params['C']}`, `max_iter={lr_params['max_iter']}`, `solver='{lr_params['solver']}'`, with `StandardScaler`).
+  2. **Random Forest**: Non-linear ensemble baseline (`n_estimators={rf_params['n_estimators']}`, `max_depth={rf_params['max_depth']}`, `min_samples_split={rf_params['min_samples_split']}`, `min_samples_leaf={rf_params['min_samples_leaf']}`, `max_features='{rf_params['max_features']}'`, `class_weight='{rf_params['class_weight']}'`, `criterion='{rf_params['criterion']}'`).
 - **Evaluated Feature Sets**:
   - **Feature Set A (Reduced Static Baseline, 9 features)**: Uses spatial ratios and pixel-unit stroke thickness proxies (`ink_density`, `centroid_x_norm`, `centroid_y_norm`, `active_row_ratio`, `component_aspect_ratio_mean`, `component_aspect_ratio_std`, `stroke_width_mean`, `stroke_width_median`, `stroke_width_std`). Stroke thickness depends on capture resolution.
   - **Feature Set B (Full Static Set, 25 features)**: Diagnostic set containing all static features, including raw crop dimensions (`image_width`, `image_height`), raw pixel counts (`foreground_pixels`), and component size distributions.
@@ -610,6 +621,9 @@ def train_and_save_final_model(
     metadata = {
         "model_type": model_type,
         "feature_set_name": feature_set_name,
+        "training_image_geometry": geometry_bounds_from_dimensions(
+            zip(df["image_width"], df["image_height"])
+        ),
         "feature_names": feature_cols,
         "num_features": len(feature_cols),
         "class_labels": ["LPD", "PD"],
@@ -677,7 +691,12 @@ def main() -> None:
         print(f"Saved figure: {p}")
 
     # Generate markdown report
-    generate_model_evaluation_report(summary_df, all_results, report_md)
+    generate_model_evaluation_report(
+        summary_df,
+        all_results,
+        report_md,
+        dataset_root=dataset_root,
+    )
     print(f"Saved evaluation report to {report_md}")
 
     print("\nSummary Results:")

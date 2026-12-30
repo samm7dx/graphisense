@@ -424,7 +424,7 @@ def plot_class_comparison_radar(
 
 
 def plot_probability_gauge(prob_pd: float, prob_lpd: float) -> go.Figure:
-    """Create dual gauge chart for class probabilities."""
+    """Create dual gauges for uncalibrated model scores."""
     fig = go.Figure()
 
     fig.add_trace(go.Indicator(
