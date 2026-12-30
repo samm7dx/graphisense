@@ -700,24 +700,24 @@ def plot_protocol_aware_metric_comparison(
     # RF bar with error bar
     fig.add_trace(go.Bar(
         name="Random Forest (5-Fold CV)",
-        x=["Random Forest\n(5-Fold CV, N=249)"],
+        x=["Random Forest\n(5-Fold CV)"],
         y=[rf_val],
         error_y=dict(type="data", array=[rf_std], visible=True, color="rgba(0,0,0,0.3)") if rf_std > 0 else None,
         marker_color="#0284C7",
         text=[f"{rf_val:.1f}%"],
         textposition="outside",
-        hovertemplate="<b>Random Forest (5-Fold CV)</b><br>N=249 images<br>%{y:.1f}% ± %{error_y.array:.1f}%<extra></extra>",
+        hovertemplate="<b>Random Forest (5-Fold CV)</b><br>%{y:.1f}% ± %{error_y.array:.1f}%<extra></extra>",
     ))
 
     # CNN bar (no error bar for single test set)
     fig.add_trace(go.Bar(
         name="CNN/ResNet-18 (Held-Out Test)",
-        x=["CNN/ResNet-18\n(Held-Out Test, N=38)"],
+        x=["CNN/ResNet-18\n(Held-Out Test)"],
         y=[cnn_val],
         marker_color="#D97706",
         text=[f"{cnn_val:.1f}%"],
         textposition="outside",
-        hovertemplate="<b>CNN/ResNet-18 (Held-Out Test)</b><br>N=38 images (test set)<br>%{y:.1f}%<extra></extra>",
+        hovertemplate="<b>CNN/ResNet-18 (Held-Out Test)</b><br>%{y:.1f}%<extra></extra>",
     ))
 
     fig.update_layout(
@@ -828,7 +828,7 @@ def plot_rf_cnn_confusion_matrices(
 
     # Add protocol note
     fig.add_annotation(
-        text=("RF: cumulative 5-fold CV counts (N=249) | CNN: single held-out test (N=38)"),
+        text="RF: 5-fold CV estimates | CNN: held-out test",
         xref="paper", yref="paper",
         x=0.5, y=-0.15,
         showarrow=False,
@@ -906,8 +906,8 @@ def plot_rf_cnn_per_class_comparison(
 
     # Add protocol note
     fig.add_annotation(
-        text=("⚠️ RF: 5-Fold CV estimates (N=249) | CNN: Single held-out test (N=38). "
-              "Diagonal hatching = RF (CV), Solid = CNN (Test)."),
+        text=("RF: 5-fold CV estimates | CNN: held-out test. "
+              "Diagonal hatching = RF (CV), solid = CNN (test)."),
         xref="paper", yref="paper",
         x=0.5, y=-0.25,
         showarrow=False,
