@@ -1,6 +1,14 @@
 """Methodology page for GraphiSense."""
 
+import subprocess
+import sys
+from pathlib import Path
+
 import streamlit as st
+
+from src.dataset_discovery import SUPPORTED_IMAGE_EXTENSIONS, discover_class_folders
+
+ROOT = Path(__file__).resolve().parents[2]
 
 
 def render_methodology_page():
@@ -196,6 +204,91 @@ def render_comparison_page():
         "Both training pipelines use the same PD/LPD dataset selected under `data/raw`. "
         "Evaluation results appear here only when their local artifacts are available."
     )
+
+    dataset_root = ROOT / "data" / "raw"
+    try:
+        selected_root, (pd_name, lpd_name) = discover_class_folders(dataset_root)
+        class_counts = {
+            class_name: sum(
+                1
+                for image_path in (selected_root / class_name).rglob("*")
+                if image_path.is_file()
+                and image_path.suffix.lower() in SUPPORTED_IMAGE_EXTENSIONS
+            )
+            for class_name in (pd_name, lpd_name)
+        }
+        total_images = sum(class_counts.values())
+        dataset_ready = min(class_counts.values()) >= 5
+        st.caption(
+            f"Selected dataset: `{selected_root.relative_to(dataset_root) or Path('.')}` · "
+            f"PD {class_counts[pd_name]} · LPD {class_counts[lpd_name]} · "
+            f"{total_images} images total."
+        )
+        if not dataset_ready:
+            st.warning("At least five images per class are needed for stratified 5-fold RF evaluation.")
+    except FileNotFoundError:
+        dataset_ready = False
+        st.warning(
+            "No PD/LPD dataset was found under `data/raw`. Add the two class folders there "
+            "before running training; no placeholder metrics will be shown."
+        )
+    except ValueError as exc:
+        dataset_ready = False
+        st.error(f"Cannot select one training dataset: {exc}")
+
+    if st.button(
+        "Train and evaluate both models",
+        type="primary",
+        disabled=not dataset_ready,
+        help="Runs Random Forest cross-validation and CNN train/validation/test evaluation on the selected dataset.",
+    ):
+        commands = (
+            (
+                "Random Forest",
+                [
+                    sys.executable,
+                    "-m",
+                    "src.models.train_evaluate",
+                ],
+            ),
+            (
+                "CNN / ResNet-18",
+                [
+                    sys.executable,
+                    "-m",
+                    "src.models.cnn_train",
+                    "--dataset-root",
+                    str(dataset_root),
+                    "--output-dir",
+                    str(ROOT / "outputs" / "models" / "cnn"),
+                ],
+            ),
+        )
+        run_logs = []
+        with st.spinner("Training and evaluating both models on the selected dataset..."):
+            for model_name, command in commands:
+                completed = subprocess.run(
+                    command,
+                    cwd=ROOT,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                run_logs.append((model_name, completed))
+                if completed.returncode != 0:
+                    break
+
+        with st.expander("Training output", expanded=any(run.returncode != 0 for _, run in run_logs)):
+            for model_name, run in run_logs:
+                st.markdown(f"**{model_name}**")
+                output = "\n".join(part for part in (run.stdout, run.stderr) if part.strip())
+                st.code(output or "Completed without console output.")
+                if run.returncode != 0:
+                    st.error(f"{model_name} training failed (exit code {run.returncode}).")
+                    break
+            else:
+                st.success("Both models completed. Metrics below were reloaded from the new evaluation artifacts.")
+
     rf_metrics = load_rf_metrics_for_comparison()
     cnn_metrics = load_cnn_metrics_for_comparison()
     columns = st.columns(2)
