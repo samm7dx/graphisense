@@ -24,7 +24,7 @@ from src.models.cnn_model import (
 )
 
 
-DEFAULT_CHECKPOINT_DIR = _REPO_ROOT / "outputs" / "models" / "cnn_dysgraphia"
+DEFAULT_CHECKPOINT_DIR = _REPO_ROOT / "outputs" / "models" / "cnn"
 DEFAULT_CHECKPOINT_PATH = DEFAULT_CHECKPOINT_DIR / "checkpoints" / "best_model.pt"
 
 # Class mapping must match training

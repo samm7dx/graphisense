@@ -5,10 +5,8 @@ from typing import Dict, Any, Optional, Union
 import streamlit as st
 
 ROOT = Path(__file__).resolve().parents[2]
-CNN_CHECKPOINT_DIR = ROOT / "outputs" / "models" / "cnn_combined" / "checkpoints"
+CNN_CHECKPOINT_DIR = ROOT / "outputs" / "models" / "cnn" / "checkpoints"
 CNN_CHECKPOINT_PATH = CNN_CHECKPOINT_DIR / "best_model.pt"
-# Legacy Mendeley-trained CNN retained for comparison
-CNN_LEGACY_CHECKPOINT_PATH = ROOT / "outputs" / "models" / "cnn" / "checkpoints" / "best_model.pt"
 
 
 def run_rf_inference(
@@ -84,46 +82,59 @@ def run_cnn_inference(
 
 
 @st.cache_data(show_spinner=False)
-def check_cnn_availability() -> tuple[bool, str]:
-    """Check if CNN model checkpoint is available."""
-    if not CNN_CHECKPOINT_PATH.exists():
-        return False, "CNN checkpoint not found"
+def _inspect_cnn_checkpoint(
+    checkpoint_path: str,
+    modified_ns: int,
+    file_size: int,
+) -> tuple[bool, str, Optional[Dict[str, Any]]]:
+    """Inspect a checkpoint, keyed by its file signature so new artifacts are noticed."""
     try:
         import torch
-        checkpoint = torch.load(CNN_CHECKPOINT_PATH, map_location="cpu", weights_only=False)
-        if "model_state_dict" not in checkpoint:
-            return False, "Invalid checkpoint format"
+        checkpoint = torch.load(checkpoint_path, map_location="cpu", weights_only=False)
+        state_dict = checkpoint.get("model_state_dict")
+        if not isinstance(state_dict, dict) or not state_dict:
+            return False, "Invalid checkpoint format", None
         if checkpoint.get("class_mapping") != {"0": "LPD", "1": "PD"}:
-            return False, "Incompatible class mapping"
-        return True, "CNN model ready"
-    except Exception as e:
-        return False, f"Checkpoint validation failed: {e}"
+            return False, "Incompatible class mapping", None
 
-
-@st.cache_data(show_spinner=False)
-def load_cnn_metadata() -> Optional[Dict[str, Any]]:
-    """Load CNN model metadata if available."""
-    if not CNN_CHECKPOINT_PATH.exists():
-        return None
-    try:
-        import torch
-        checkpoint = torch.load(CNN_CHECKPOINT_PATH, map_location="cpu", weights_only=False)
         config = checkpoint.get("config", {})
-        val_metrics = checkpoint.get("val_metrics", {})
-        epoch = checkpoint.get("epoch", 0)
         training_history = checkpoint.get("training_history", {})
-
-        return {
+        metadata = {
             "model_type": "ResNet-18",
             "pretrained": config.get("pretrained", True),
             "image_size": config.get("image_size", 224),
             "dropout": config.get("dropout", 0.3),
             "freeze_backbone": config.get("freeze_backbone", False),
-            "epoch": epoch,
+            "epoch": checkpoint.get("epoch", 0),
             "val_loss": checkpoint.get("val_loss"),
-            "val_metrics": val_metrics,
+            "val_metrics": checkpoint.get("val_metrics", {}),
             "training_epochs": len(training_history.get("train_loss", [])),
             "class_mapping": {"0": "LPD", "1": "PD"},
         }
-    except Exception:
-        return None
+        return True, "CNN model ready", metadata
+    except Exception as e:
+        return False, f"Checkpoint validation failed: {e}", None
+
+
+def _get_cnn_checkpoint_inspection() -> tuple[bool, str, Optional[Dict[str, Any]]]:
+    """Return checkpoint status and metadata, refreshing when the artifact changes."""
+    if not CNN_CHECKPOINT_PATH.exists():
+        return False, "CNN checkpoint not found", None
+    stat = CNN_CHECKPOINT_PATH.stat()
+    return _inspect_cnn_checkpoint(
+        str(CNN_CHECKPOINT_PATH),
+        stat.st_mtime_ns,
+        stat.st_size,
+    )
+
+
+def check_cnn_availability() -> tuple[bool, str]:
+    """Check if CNN model checkpoint is available."""
+    available, message, _ = _get_cnn_checkpoint_inspection()
+    return available, message
+
+
+def load_cnn_metadata() -> Optional[Dict[str, Any]]:
+    """Load CNN model metadata if available."""
+    _, _, metadata = _get_cnn_checkpoint_inspection()
+    return metadata
