@@ -6,9 +6,9 @@ import streamlit as st
 from pathlib import Path
 
 from src.dataset_discovery import SUPPORTED_IMAGE_EXTENSIONS, discover_class_folders
+from src.dataset_discovery import get_default_dataset_root
 
-ROOT = Path(__file__).resolve().parents[2]
-DATASET_ROOT = ROOT / "data" / "raw"
+DATASET_ROOT = get_default_dataset_root(Path(__file__).resolve().parents[2])
 
 
 def get_sample_options():

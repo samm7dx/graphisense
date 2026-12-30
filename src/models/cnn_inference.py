@@ -22,6 +22,7 @@ from src.models.cnn_model import (
     create_model,
     load_checkpoint,
 )
+from src.models.cnn_paths import resolve_cnn_checkpoint
 
 
 DEFAULT_CHECKPOINT_DIR = _REPO_ROOT / "outputs" / "models" / "cnn"
@@ -196,7 +197,7 @@ def predict_handwriting_cnn(
         Prediction dictionary.
     """
     if checkpoint_path is None:
-        checkpoint_path = DEFAULT_CHECKPOINT_PATH
+        checkpoint_path = resolve_cnn_checkpoint(DEFAULT_CHECKPOINT_PATH)
 
     engine = CNNInference(checkpoint_path, device, image_size)
     return engine.predict(image_path)
@@ -208,12 +209,16 @@ def check_cnn_availability() -> Tuple[bool, str]:
     Returns:
         Tuple of (available, message).
     """
-    if not DEFAULT_CHECKPOINT_PATH.exists():
+    try:
+        checkpoint_path = resolve_cnn_checkpoint(DEFAULT_CHECKPOINT_PATH)
+    except ValueError as exc:
+        return False, str(exc)
+    if not checkpoint_path.exists():
         return False, f"Checkpoint not found: {DEFAULT_CHECKPOINT_PATH}"
 
     try:
         # Try to load metadata
-        checkpoint = torch.load(DEFAULT_CHECKPOINT_PATH, map_location="cpu", weights_only=False)
+        checkpoint = torch.load(checkpoint_path, map_location="cpu", weights_only=False)
         if "model_state_dict" not in checkpoint:
             return False, "Invalid checkpoint format"
         if checkpoint.get("class_mapping") != {"0": "LPD", "1": "PD"}:
@@ -225,11 +230,15 @@ def check_cnn_availability() -> Tuple[bool, str]:
 
 def get_cnn_metadata() -> Optional[Dict[str, Any]]:
     """Get CNN model metadata if available."""
-    if not DEFAULT_CHECKPOINT_PATH.exists():
+    try:
+        checkpoint_path = resolve_cnn_checkpoint(DEFAULT_CHECKPOINT_PATH)
+    except ValueError:
+        return None
+    if not checkpoint_path.exists():
         return None
 
     try:
-        checkpoint = torch.load(DEFAULT_CHECKPOINT_PATH, map_location="cpu", weights_only=False)
+        checkpoint = torch.load(checkpoint_path, map_location="cpu", weights_only=False)
         config = checkpoint.get("config", {})
         val_metrics = checkpoint.get("val_metrics", {})
         epoch = checkpoint.get("epoch", 0)

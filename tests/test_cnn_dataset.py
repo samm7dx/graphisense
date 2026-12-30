@@ -19,6 +19,7 @@ from src.models.cnn_dataset import (
     CLASS_TO_IDX,
     SUPPORTED_EXTENSIONS,
 )
+from src.dataset_discovery import get_default_dataset_root
 
 
 def create_synthetic_image(path: Path, size: tuple = (64, 64)) -> None:
@@ -31,6 +32,19 @@ def create_synthetic_image(path: Path, size: tuple = (64, 64)) -> None:
 
 class TestDatasetDiscovery:
     """Tests for dataset discovery functionality."""
+
+    def test_default_prefers_named_local_dataset_folder(self, tmp_path: Path):
+        local_dataset = tmp_path / "data" / "DATASET DYSGRAPHIA HANDWRITING"
+        local_dataset.mkdir(parents=True)
+        (tmp_path / "data" / "raw").mkdir()
+
+        assert get_default_dataset_root(tmp_path) == local_dataset
+
+    def test_default_falls_back_to_raw_when_named_folder_is_absent(self, tmp_path: Path):
+        raw_dataset = tmp_path / "data" / "raw"
+        raw_dataset.mkdir(parents=True)
+
+        assert get_default_dataset_root(tmp_path) == raw_dataset
 
     def test_direct_root_discovery(self, tmp_path: Path):
         """Test discovery when class folders are directly under root."""

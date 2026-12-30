@@ -6,7 +6,9 @@ Dysgraphia Handwriting Dataset of School-Age Children* (Ramlan et al., Oct 2023,
 DOI: [10.17632/39hr8dx76p.1](https://data.mendeley.com/datasets/39hr8dx76p.1)).
 Follow the provider's license and attribution requirements.
 
-Extract the dataset so the two class folders are directly under `data\raw`:
+The app prefers an existing `data\DATASET DYSGRAPHIA HANDWRITING` folder.
+Otherwise, extract the dataset so the two class folders are directly under
+`data\raw`:
 
 ```text
 data\raw\
@@ -25,9 +27,9 @@ Expand-Archive -LiteralPath $datasetZip -DestinationPath $datasetRoot
 Get-ChildItem -Path $datasetRoot
 ```
 
-If the ZIP contains an additional enclosing directory, move the two class folders
-directly into `$datasetRoot`. Both the Random Forest and CNN training pipelines
-use the same selected PD/LPD pair. Keep one pair directly under `data\raw`; if
-multiple pairs are present, select an exact dataset directory instead of merging
-sources. The raw dataset directory is excluded from Git; do not commit the
-downloaded images.
+If the ZIP contains an additional enclosing directory, place the two class
+folders together in the selected dataset root. Both the Random Forest and CNN
+training pipelines use the same selected PD/LPD pair. Keep one pair in that
+directory; if multiple pairs are present, select an exact dataset directory
+instead of merging sources. Dataset directories are excluded from Git; do not
+commit the downloaded images.

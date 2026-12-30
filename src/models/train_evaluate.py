@@ -39,6 +39,8 @@ from sklearn.model_selection import StratifiedKFold
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
+from src.dataset_discovery import get_default_dataset_root
+
 
 # Reduced static feature subset (formerly Feature Set A)
 # Resolution Dependency Note:
@@ -655,7 +657,8 @@ def main() -> None:
     report_csv = Path("outputs/reports/model_evaluation_metrics.csv")
     report_md = Path("outputs/reports/model_evaluation_report.md")
 
-    build_feature_table(dataset_dir="data/raw", output_csv=csv_path)
+    dataset_root = get_default_dataset_root(_REPO_ROOT)
+    build_feature_table(dataset_dir=dataset_root, output_csv=csv_path)
     print("Running GraphiSense Phase 4 evaluation pipeline...")
     results_bundle = run_all_evaluations(csv_path, random_state=42)
 

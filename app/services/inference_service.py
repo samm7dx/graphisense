@@ -4,6 +4,8 @@ from pathlib import Path
 from typing import Dict, Any, Optional, Union
 import streamlit as st
 
+from src.models.cnn_paths import resolve_cnn_checkpoint
+
 ROOT = Path(__file__).resolve().parents[2]
 CNN_CHECKPOINT_DIR = ROOT / "outputs" / "models" / "cnn" / "checkpoints"
 CNN_CHECKPOINT_PATH = CNN_CHECKPOINT_DIR / "best_model.pt"
@@ -30,7 +32,7 @@ def run_cnn_inference(
 ) -> Dict[str, Any]:
     """Run CNN inference and package results for display."""
     if checkpoint_path is None:
-        checkpoint_path = CNN_CHECKPOINT_PATH
+        checkpoint_path = resolve_cnn_checkpoint(CNN_CHECKPOINT_PATH)
 
     import tempfile
     if isinstance(image_input, bytes):
@@ -118,11 +120,15 @@ def _inspect_cnn_checkpoint(
 
 def _get_cnn_checkpoint_inspection() -> tuple[bool, str, Optional[Dict[str, Any]]]:
     """Return checkpoint status and metadata, refreshing when the artifact changes."""
-    if not CNN_CHECKPOINT_PATH.exists():
+    try:
+        checkpoint_path = resolve_cnn_checkpoint(CNN_CHECKPOINT_PATH)
+    except ValueError as exc:
+        return False, str(exc), None
+    if not checkpoint_path.is_file():
         return False, "CNN checkpoint not found", None
-    stat = CNN_CHECKPOINT_PATH.stat()
+    stat = checkpoint_path.stat()
     return _inspect_cnn_checkpoint(
-        str(CNN_CHECKPOINT_PATH),
+        str(checkpoint_path),
         stat.st_mtime_ns,
         stat.st_size,
     )

@@ -3,6 +3,9 @@
 from pathlib import Path
 from typing import Tuple
 
+REPO_ROOT = Path(__file__).resolve().parent.parent
+LOCAL_DATASET_RELATIVE_PATH = Path("data") / "DATASET DYSGRAPHIA HANDWRITING"
+RAW_DATASET_RELATIVE_PATH = Path("data") / "raw"
 
 SUPPORTED_IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff", ".webp"}
 CLASS_FOLDER_PAIRS = (
@@ -10,6 +13,15 @@ CLASS_FOLDER_PAIRS = (
     ("Dysgraphia", "Normal"),
     ("PD", "LPD"),
 )
+
+
+def get_default_dataset_root(repo_root: str | Path | None = None) -> Path:
+    """Prefer the user's local dataset folder, falling back to the documented raw folder."""
+    root = Path(repo_root).resolve() if repo_root is not None else REPO_ROOT
+    local_dataset_root = root / LOCAL_DATASET_RELATIVE_PATH
+    if local_dataset_root.is_dir():
+        return local_dataset_root
+    return root / RAW_DATASET_RELATIVE_PATH
 
 
 def _contains_images(folder: Path) -> bool:

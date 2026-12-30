@@ -21,6 +21,7 @@ from src.features.handwriting_features import extract_handwriting_features
 from src.dataset_discovery import (
     SUPPORTED_IMAGE_EXTENSIONS,
     discover_class_folders,
+    get_default_dataset_root,
 )
 
 
@@ -33,7 +34,7 @@ CLASS_MAPPING = {
     "LPD": "LPD",
 }
 def build_feature_table(
-    dataset_dir: Union[str, Path] = "data/raw",
+    dataset_dir: Optional[Union[str, Path]] = None,
     output_csv: Union[str, Path] = "outputs/features/features.csv",
     repo_root: Optional[Union[str, Path]] = None,
     min_component_area: int = 5,
@@ -57,14 +58,17 @@ def build_feature_table(
     List[Dict[str, Any]]
         List of row dictionaries written to CSV.
     """
-    ds_path = Path(dataset_dir).resolve()
+    ds_path = Path(
+        get_default_dataset_root(_REPO_ROOT) if dataset_dir is None else dataset_dir
+    ).resolve()
     out_path = Path(output_csv).resolve()
     root_path = Path(repo_root).resolve() if repo_root else Path.cwd().resolve()
 
     if not ds_path.exists():
         raise FileNotFoundError(
             f"Dataset root directory not found: {ds_path}. "
-            "Download and extract the dataset as described in data/raw/README.md."
+            "Download and extract the dataset under data/DATASET DYSGRAPHIA "
+            "HANDWRITING or data/raw."
         )
     if not ds_path.is_dir():
         raise NotADirectoryError(f"Dataset root is not a directory: {ds_path}")

@@ -26,6 +26,7 @@ from app.components.charts import (
     plot_roc_curve,
     plot_calibration_curve,
 )
+from src.models.cnn_paths import resolve_cnn_checkpoint
 
 ROOT = Path(__file__).resolve().parents[2]
 CNN_CHECKPOINT_PATH = ROOT / "outputs" / "models" / "cnn" / "checkpoints" / "best_model.pt"
@@ -178,7 +179,11 @@ def render_cnn_training_history_tab():
         # Try to load training history
         try:
             import torch
-            checkpoint = torch.load(CNN_CHECKPOINT_PATH, map_location="cpu", weights_only=False)
+            checkpoint = torch.load(
+                resolve_cnn_checkpoint(CNN_CHECKPOINT_PATH),
+                map_location="cpu",
+                weights_only=False,
+            )
             history = checkpoint.get("training_history", {})
 
             if history.get("train_loss"):
@@ -361,7 +366,7 @@ def render_image_processing_tab(result: dict, is_cnn: bool):
         from PIL import Image
         
         try:
-            engine = CNNInference(CNN_CHECKPOINT_PATH)
+            engine = CNNInference(resolve_cnn_checkpoint(CNN_CHECKPOINT_PATH))
             with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tf:
                 temp_path = Path(tf.name)
                 Image.fromarray(result["original_rgb"]).save(temp_path)

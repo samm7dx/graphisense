@@ -160,12 +160,14 @@ GraphiSense executes a modular CV/ML pipeline with two analysis modes:
    - Early stopping on val loss, saves best checkpoint with metadata
 
 6. **Checkpoint-Based Inference** (`src/models/cnn_inference.py`):
-   - Loads frozen checkpoint, applies ImageNet transforms, returns probabilities
+   - Loads the canonical checkpoint, with automatic fallback to a single checkpoint in a prior `cnn_dysgraphia` or `cnn_combined` output directory
+   - Applies ImageNet transforms and returns probabilities; if multiple legacy checkpoints exist, no artifact is selected automatically
 
 7. **Held-Out Evaluation** (`src/models/cnn_evaluate.py`):
    - Evaluates the best validation-loss checkpoint on the exact saved test split
    - Verifies a SHA-256 manifest of ordered image paths, labels, and image contents; refuses missing or mismatched split metadata
    - Reports accuracy, balanced accuracy, per-class P/R/F1, ROC-AUC, Brier score, confusion matrix, ROC and reliability curves
+   - Reads the canonical evaluation result first, with compatibility for the prior `outputs/reports/cnn_evaluation` location
 
 ### Interactive Application Interface (`app/main.py`)
 
@@ -199,14 +201,15 @@ python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
 
 # 3. Download dataset from Mendeley Data (DOI: 10.17632/39hr8dx76p.1)
-#    Extract so class folders sit directly under data\raw\
+#    The app prefers data\DATASET DYSGRAPHIA HANDWRITING\ when present.
+#    Otherwise, extract the two class folders under data\raw\
 
-# 4. Train Random Forest (auto-discovers class folders under data/raw/)
+# 4. Train Random Forest (auto-discovers the selected dataset)
 python -m src.features.build_feature_dataset
 python -m src.models.train_evaluate
 
 # 5. (Optional) Train CNN on the full consolidated dataset
-python -m src.models.cnn_train --dataset-root "data/raw" --output-dir outputs/models/cnn
+python -m src.models.cnn_train --output-dir outputs/models/cnn
 
 # 6. Launch app
 python -m streamlit run app/main.py
@@ -244,10 +247,13 @@ Requirements include PyTorch/Torchvision (CPU by default). For CUDA, install fro
 
 ### Dataset Placement
 
-The consolidated dataset lives under `data\raw\` with two class folders:
+The dataset is not stored in Git. By default, the app uses the existing
+`data\DATASET DYSGRAPHIA HANDWRITING\` folder when present; otherwise it uses
+`data\raw\`. You can override the CNN dataset location with `--dataset-root`.
+Both locations must contain one supported PD/LPD class-folder pair, for example:
 
 ```text
-data\raw\
+data\DATASET DYSGRAPHIA HANDWRITING\
 ├── Potential Dysgraphia\
 │   ├── dys_000001.png
 │   └── ...
@@ -256,7 +262,9 @@ data\raw\
     └── ...
 ```
 
-The `data\raw` directory is git-ignored — do not commit dataset files. Keep a single PD/LPD class-folder pair at the root so feature extraction and CNN training consume the same images.
+Dataset folders are git-ignored — do not commit dataset files. Keep a single
+PD/LPD class-folder pair in the selected dataset root so feature extraction and
+CNN training consume the same images.
 
 ---
 
@@ -331,7 +339,7 @@ Both return: `predicted_label`, `class_probabilities`, `model_metadata`, and a n
 | Issue | Solution |
 |-------|----------|
 | `ModuleNotFoundError: app.*` | Ensure repo root is on `sys.path` (handled by `app/main.py`) |
-| `CNN model not available` | Train CNN first: `python -m src.models.cnn_train --dataset-root data/raw --output-dir outputs/models/cnn` |
+| `CNN model not available` | Place the dataset in `data\DATASET DYSGRAPHIA HANDWRITING\` or `data\raw\`, then run `python -m src.models.cnn_train --output-dir outputs/models/cnn` |
 | `Feature dataset not found` | Run `python -m src.features.build_feature_dataset` |
 | `Port 8501 in use` | Use `streamlit run app/main.py --server.port 8502` |
 | PowerShell script execution blocked | `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass` |
