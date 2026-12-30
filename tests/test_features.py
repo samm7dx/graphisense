@@ -186,7 +186,7 @@ def test_build_feature_table_requires_both_class_folders(tmp_path: Path):
 def test_build_feature_table_writes_training_schema(tmp_path: Path):
     """Synthetic class folders should produce the feature CSV schema expected downstream."""
     dataset_dir = tmp_path / "dataset"
-    for folder_name in CLASS_MAPPING:
+    for folder_name in ("Potential Dysgraphia", "Low Potential Dysgraphia"):
         class_dir = dataset_dir / folder_name
         class_dir.mkdir(parents=True)
         image = np.zeros((48, 96), dtype=np.uint8)
@@ -206,3 +206,26 @@ def test_build_feature_table_writes_training_schema(tmp_path: Path):
     with open(output_csv, newline="", encoding="utf-8") as feature_file:
         header = next(csv.reader(feature_file))
     assert set(FEATURE_SET_B).issubset(header)
+
+
+def test_build_feature_table_uses_only_direct_pair_when_nested_dataset_exists(tmp_path: Path):
+    """Feature training uses the same direct class pair as CNN dataset discovery."""
+    for folder in (
+        tmp_path / "Potential Dysgraphia",
+        tmp_path / "Low Potential Dysgraphia",
+        tmp_path / "dataset2" / "Dysgraphia",
+        tmp_path / "dataset2" / "Normal",
+    ):
+        folder.mkdir(parents=True)
+        image = np.zeros((48, 96), dtype=np.uint8)
+        cv2.line(image, (8, 24), (88, 24), 255, 3)
+        assert cv2.imwrite(str(folder / "sample.jpg"), image)
+
+    rows = build_feature_table(
+        dataset_dir=tmp_path,
+        output_csv=tmp_path / "features.csv",
+        repo_root=tmp_path,
+    )
+
+    assert len(rows) == 2
+    assert all("dataset2" not in row["image_path"] for row in rows)
