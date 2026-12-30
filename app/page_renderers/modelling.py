@@ -1,6 +1,7 @@
 """Modelling page - Main landing page with upload and prediction workspace."""
 
 import hashlib
+from pathlib import Path
 
 import streamlit as st
 
@@ -23,6 +24,9 @@ from app.components.model_details import (
     render_limitations_tab,
 )
 from app.components.navigation import render_sidebar
+from src.dataset_discovery import get_default_dataset_root
+
+ROOT = Path(__file__).resolve().parents[2]
 
 
 def render_modelling_page():
@@ -46,9 +50,10 @@ def render_modelling_page():
         st.session_state["selected_model"] = model_key
 
     if is_cnn and not cnn_available:
+        dataset_root = get_default_dataset_root(ROOT)
         st.info(
-            "Place one PD/LPD class-folder pair under `data/raw/`, then train the CNN "
-            "with `python -m src.models.cnn_train --dataset-root data/raw --output-dir outputs/models/cnn`. "
+            f"Place one PD/LPD class-folder pair under `{dataset_root.relative_to(ROOT)}`, "
+            "then train the CNN with `python -m src.models.cnn_train --output-dir outputs/models/cnn`. "
             "Both models use the same selected dataset."
         )
 
@@ -64,7 +69,8 @@ def render_modelling_page():
         else:
             st.warning(f"Random Forest model not available: {model_msg}")
             st.info(
-                "After placing one PD/LPD class-folder pair under `data/raw/`, run "
+                f"After placing one PD/LPD class-folder pair under "
+                f"`{get_default_dataset_root(ROOT).relative_to(ROOT)}`, run "
                 "`python -m src.models.train_evaluate` to rebuild features and generate the Random Forest model and metrics."
             )
 

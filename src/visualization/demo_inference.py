@@ -21,9 +21,10 @@ import numpy as np
 from src.preprocessing.image_loader import load_image_with_grayscale
 from src.preprocessing.binarization import binarize_handwriting
 from src.models.inference import predict_handwriting
+from src.dataset_discovery import get_default_dataset_root
 
 
-DATASET_ROOT = _REPO_ROOT / "data" / "raw"
+DATASET_ROOT = get_default_dataset_root(_REPO_ROOT)
 
 
 def run_visual_demo(

@@ -6,7 +6,11 @@ from pathlib import Path
 
 import streamlit as st
 
-from src.dataset_discovery import SUPPORTED_IMAGE_EXTENSIONS, discover_class_folders
+from src.dataset_discovery import (
+    SUPPORTED_IMAGE_EXTENSIONS,
+    discover_class_folders,
+    get_default_dataset_root,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -69,7 +73,7 @@ def render_methodology_page():
 
     **CNN**: The best validation-loss checkpoint is evaluated on the saved held-out test split. Results include accuracy, balanced accuracy, per-class precision/recall/F1, ROC-AUC, Brier score, confusion matrix, ROC curve, and a probability-reliability curve. The reliability curve describes predictions; it does not calibrate them.
 
-    **Dataset provenance**: CNN training records a SHA-256 fingerprint over the ordered image paths, labels, and file contents alongside the split. Evaluation verifies that manifest and refuses to silently create a replacement test split. Both training pipelines select the same PD/LPD class-folder pair under `data/raw`. If several pairs are present at the root or multiple nested datasets are found, select one dataset directory explicitly. RF and CNN scores are not a direct comparison unless their evaluation protocols also match.
+    **Dataset provenance**: CNN training records a SHA-256 fingerprint over the ordered image paths, labels, and file contents alongside the split. Evaluation verifies that manifest and refuses to silently create a replacement test split. Both training pipelines select the same PD/LPD class-folder pair under the local `data/DATASET DYSGRAPHIA HANDWRITING` folder when present, otherwise under `data/raw`. If several pairs are present at the root or multiple nested datasets are found, select one dataset directory explicitly. RF and CNN scores are not a direct comparison unless their evaluation protocols also match.
 
     **Dataset limitations**: No participant/writer IDs are available. Splits are image-level, not writer-independent, and may yield optimistic estimates if a writer has multiple samples. Dataset labels are research categories, not independently verified diagnoses.
     """)
@@ -165,18 +169,19 @@ graphisense/
 # 1. Install dependencies
 pip install -r requirements.txt
 
-# 2. Place dataset in data/raw/
-#    data/raw/
+# 2. Place dataset in data/DATASET DYSGRAPHIA HANDWRITING/
+#    (or data/raw/ if that folder is not present)
+#    data/DATASET DYSGRAPHIA HANDWRITING/
 #    ├── Potential Dysgraphia/
 #    └── Low Potential Dysgraphia/
 
-# 3. Generate features & train RF on data/raw
+# 3. Generate features & train RF on the selected dataset
 python -m src.features.build_feature_dataset
 python -m src.features.analyze_features
 python -m src.models.train_evaluate
 
-# 4. Train CNN on the same data/raw dataset
-python -m src.models.cnn_train --dataset-root data/raw --output-dir outputs/models/cnn
+# 4. Train CNN on the same selected dataset
+python -m src.models.cnn_train --output-dir outputs/models/cnn
 
 # 5. Evaluate CNN
 python -m src.models.cnn_evaluate --checkpoint outputs/models/cnn/checkpoints/best_model.pt
@@ -203,11 +208,12 @@ def render_comparison_page():
 
     st.markdown("## Model Evaluation")
     st.caption(
-        "Both training pipelines use the same PD/LPD dataset selected under `data/raw`. "
+        "Both training pipelines use the same PD/LPD dataset selected under "
+        "`data/DATASET DYSGRAPHIA HANDWRITING` when present, otherwise `data/raw`. "
         "Evaluation results appear here only when their local artifacts are available."
     )
 
-    dataset_root = ROOT / "data" / "raw"
+    dataset_root = get_default_dataset_root(ROOT)
     try:
         selected_root, (pd_name, lpd_name) = discover_class_folders(dataset_root)
         class_counts = {
@@ -231,8 +237,8 @@ def render_comparison_page():
     except FileNotFoundError:
         dataset_ready = False
         st.warning(
-            "No PD/LPD dataset was found under `data/raw`. Add the two class folders there "
-            "before running training; no placeholder metrics will be shown."
+            f"No PD/LPD dataset was found under `{dataset_root}`. Add the two class folders "
+            "there before running training; no placeholder metrics will be shown."
         )
     except ValueError as exc:
         dataset_ready = False

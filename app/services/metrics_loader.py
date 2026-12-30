@@ -5,6 +5,8 @@ from typing import Optional, Dict, Any, List
 import pandas as pd
 import json
 
+from src.models.cnn_paths import LEGACY_CNN_EVALUATION_DIRS, resolve_cnn_artifact
+
 ROOT = Path(__file__).resolve().parents[2]
 
 RF_METRICS_CSV = ROOT / "outputs" / "reports" / "model_evaluation_metrics.csv"
@@ -37,7 +39,12 @@ def load_rf_metrics_dict() -> Optional[Dict[str, Any]]:
 def load_cnn_evaluation() -> Optional[Dict[str, Any]]:
     """Load CNN held-out test evaluation results from JSON."""
     try:
-        with open(CNN_EVAL_JSON, "r", encoding="utf-8") as f:
+        evaluation_path = resolve_cnn_artifact(
+            "evaluation_results.json",
+            primary_path=CNN_EVAL_JSON,
+            legacy_dirs=LEGACY_CNN_EVALUATION_DIRS,
+        )
+        with open(evaluation_path, "r", encoding="utf-8") as f:
             return json.load(f)
     except Exception:
         return None

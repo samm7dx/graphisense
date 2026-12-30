@@ -19,9 +19,14 @@ env/
 Thumbs.db
 
 # Dataset
+/data/DATASET DYSGRAPHIA HANDWRITING/
 data/raw/handwriting/
 data/raw/Potential Dysgraphia/
 data/raw/Low Potential Dysgraphia/
+data/raw/Dysgraphia/
+data/raw/Normal/
+data/raw/PD/
+data/raw/LPD/
 data/raw/*.zip
 
 # Generated outputs

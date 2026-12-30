@@ -39,6 +39,8 @@ from src.models.cnn_dataset import (
 )
 from src.models.cnn_inference import CNNInference
 from src.models.cnn_model import load_checkpoint
+from src.models.cnn_paths import resolve_cnn_checkpoint
+from src.dataset_discovery import get_default_dataset_root
 
 
 DEFAULT_CHECKPOINT_DIR = _REPO_ROOT / "outputs" / "models" / "cnn"
@@ -317,9 +319,9 @@ def run_evaluation_cli(
 ) -> Dict[str, Any]:
     """Run evaluation from CLI."""
     if checkpoint_path is None:
-        checkpoint_path = DEFAULT_CHECKPOINT_PATH
+        checkpoint_path = resolve_cnn_checkpoint(DEFAULT_CHECKPOINT_PATH)
     if dataset_root is None:
-        dataset_root = _REPO_ROOT / "data" / "raw"
+        dataset_root = get_default_dataset_root(_REPO_ROOT)
     if output_dir is None:
         output_dir = _REPO_ROOT / "outputs" / "models" / "cnn"
 
@@ -355,7 +357,7 @@ def main():
     parser = argparse.ArgumentParser(description="Evaluate GraphiSense CNN checkpoint")
     parser.add_argument("--checkpoint", type=str, default=None,
                         help="Path to model checkpoint")
-    parser.add_argument("--dataset-root", type=str, default="data/raw",
+    parser.add_argument("--dataset-root", type=str, default=str(get_default_dataset_root(_REPO_ROOT)),
                         help="Dataset root directory")
     parser.add_argument("--output-dir", type=str, default=None,
                         help="Output directory for results")

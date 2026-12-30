@@ -21,6 +21,7 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from src.models.cnn_dataset import (
+    DEFAULT_DATASET_ROOT,
     HandwritingDataset,
     create_data_splits,
     create_dataloaders,
@@ -546,7 +547,7 @@ def main():
     import argparse
 
     parser = argparse.ArgumentParser(description="Train ResNet-18 for GraphiSense")
-    parser.add_argument("--dataset-root", type=str, default="data/raw",
+    parser.add_argument("--dataset-root", type=str, default=str(DEFAULT_DATASET_ROOT),
                         help="Dataset root directory")
     parser.add_argument("--output-dir", type=str, default="outputs/models/cnn",
                         help="Output directory for checkpoints and logs")

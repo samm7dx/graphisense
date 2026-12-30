@@ -23,10 +23,11 @@ from src.preprocessing.image_loader import load_image
 from src.dataset_discovery import (
     SUPPORTED_IMAGE_EXTENSIONS,
     discover_class_folders,
+    get_default_dataset_root,
 )
 
 # Default dataset root - configurable
-DEFAULT_DATASET_ROOT = _REPO_ROOT / "data" / "raw"
+DEFAULT_DATASET_ROOT = get_default_dataset_root(_REPO_ROOT)
 
 # Class mapping: folder name -> class index
 # Supports multiple dataset naming conventions
