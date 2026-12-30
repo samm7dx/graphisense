@@ -19,6 +19,10 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from src.preprocessing.image_loader import load_image
+from src.dataset_discovery import (
+    SUPPORTED_IMAGE_EXTENSIONS,
+    discover_class_folders,
+)
 
 # Default dataset root - configurable
 DEFAULT_DATASET_ROOT = _REPO_ROOT / "data" / "raw"
@@ -41,49 +45,7 @@ IDX_TO_LABEL = {1: "PD", 0: "LPD"}
 IMAGENET_MEAN = [0.485, 0.456, 0.406]
 IMAGENET_STD = [0.229, 0.224, 0.225]
 
-SUPPORTED_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff", ".webp"}
-
-
-def _find_candidate_dataset_roots(root: Path) -> List[Path]:
-    """Find all directories under root that contain the expected class folders.
-
-    Returns a list of paths that contain valid class folder pairs with images.
-    Supports multiple dataset naming conventions:
-    - "Potential Dysgraphia" / "Low Potential Dysgraphia" (Mendeley)
-    - "Dysgraphia" / "Normal" (Normal and Dysgraphia dataset)
-    """
-    candidates = []
-
-    # Define valid class folder pairs (each pair represents one dataset type)
-    CLASS_PAIRS = [
-        ("Potential Dysgraphia", "Low Potential Dysgraphia"),  # Mendeley
-        ("Dysgraphia", "Normal"),  # Normal and Dysgraphia dataset
-        ("PD", "LPD"),  # dataset3
-    ]
-
-    for folder_name, sibling_name in CLASS_PAIRS:
-        matches = list(root.rglob(folder_name))
-        for match in matches:
-            if match.is_dir():
-                parent = match.parent
-                sibling = parent / sibling_name
-                if sibling.is_dir():
-                    # Check if both have supported images (recursively)
-                    has_images = False
-                    for cls_folder in [match, sibling]:
-                        images = list(cls_folder.rglob("*"))
-                        if any(f.suffix.lower() in SUPPORTED_EXTENSIONS and f.is_file() for f in images):
-                            has_images = True
-                            break
-                    if has_images:
-                        candidates.append(parent)
-
-    # Deduplicate
-    unique_candidates = []
-    for c in candidates:
-        if c not in unique_candidates:
-            unique_candidates.append(c)
-    return unique_candidates
+SUPPORTED_EXTENSIONS = SUPPORTED_IMAGE_EXTENSIONS
 
 
 def discover_dataset(
@@ -109,76 +71,10 @@ def discover_dataset(
         FileNotFoundError: If dataset root or class directories are missing.
         ValueError: If multiple candidate datasets found and no explicit selection.
     """
-    root = Path(dataset_root).resolve()
-
-    if not root.exists():
-        raise FileNotFoundError(f"Dataset root not found: {root}")
-    if not root.is_dir():
-        raise NotADirectoryError(f"Dataset root is not a directory: {root}")
-
-    # Define valid class folder pairs (each pair represents one dataset type)
-    CLASS_PAIRS = [
-        ("Potential Dysgraphia", "Low Potential Dysgraphia"),  # Mendeley
-        ("Dysgraphia", "Normal"),  # Normal and Dysgraphia dataset
-        ("PD", "LPD"),  # dataset3
-    ]
-
-    # First, try direct class folders under root (check each known pair)
-    search_root = None
-    for folder_name, sibling_name in CLASS_PAIRS:
-        folder_path = root / folder_name
-        sibling_path = root / sibling_name
-        if folder_path.exists() and folder_path.is_dir() and sibling_path.exists() and sibling_path.is_dir():
-            # Check if both have supported images
-            has_images = False
-            for cls_folder in [folder_path, sibling_path]:
-                images = list(cls_folder.iterdir())
-                if any(f.suffix.lower() in SUPPORTED_EXTENSIONS and f.is_file() for f in images):
-                    has_images = True
-                    break
-            if has_images:
-                search_root = root
-                break
-
-    if search_root is None:
-        # Search for nested dataset structures
-        candidates = _find_candidate_dataset_roots(root)
-
-        if not candidates:
-            expected_pairs = " or ".join([f"'{a}'/'{b}'" for a, b in CLASS_PAIRS])
-            raise FileNotFoundError(
-                f"No valid dataset found under {root}. "
-                f"Expected class folder pairs: {expected_pairs} "
-                f"directly under root or nested within a subdirectory."
-            )
-
-        if len(candidates) > 1:
-            # Multiple candidates - report and require explicit selection
-            candidate_strs = "\n  ".join(str(c.relative_to(root)) for c in candidates)
-            raise ValueError(
-                f"Multiple candidate datasets found under {root}:\n  {candidate_strs}\n"
-                f"Please specify the exact dataset root path (e.g., "
-                f"'data/raw/handwriting/extracted/DATASET DYSGRAPHIA HANDWRITING')."
-            )
-
-        search_root = candidates[0]
+    search_root, detected_pair = discover_class_folders(dataset_root)
 
     image_paths = []
     labels = []
-
-    # Determine which class pair is present in the search_root
-    detected_pair = None
-    for folder_name, sibling_name in CLASS_PAIRS:
-        if (search_root / folder_name).exists() and (search_root / sibling_name).exists():
-            detected_pair = (folder_name, sibling_name)
-            break
-
-    if detected_pair is None:
-        expected_pairs = " or ".join([f"'{a}'/'{b}'" for a, b in CLASS_PAIRS])
-        raise FileNotFoundError(
-            f"No valid class folders found in {search_root}. "
-            f"Expected one of: {expected_pairs}"
-        )
 
     for folder_name, class_idx in CLASS_TO_IDX.items():
         # Only process folders that are part of the detected pair

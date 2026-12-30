@@ -1,10 +1,40 @@
 """Upload and input component for GraphiSense."""
 
+import hashlib
+
 import streamlit as st
 from pathlib import Path
 
+from src.dataset_discovery import SUPPORTED_IMAGE_EXTENSIONS, discover_class_folders
+
 ROOT = Path(__file__).resolve().parents[2]
 DATASET_ROOT = ROOT / "data" / "raw"
+
+
+def get_sample_options():
+    """Find a small, balanced sample list from the same dataset used for training."""
+    try:
+        dataset_root, (pd_folder, lpd_folder) = discover_class_folders(DATASET_ROOT)
+    except FileNotFoundError:
+        return {}
+    except ValueError as exc:
+        st.warning(f"Sample picker is unavailable: {exc}")
+        return {}
+
+    sample_options = {}
+    for folder_name, label in ((pd_folder, "PD"), (lpd_folder, "LPD")):
+        folder = dataset_root / folder_name
+        image_paths = sorted(
+            (
+                path for path in folder.rglob("*")
+                if path.is_file() and path.suffix.lower() in SUPPORTED_IMAGE_EXTENSIONS
+            ),
+            key=lambda path: str(path).lower(),
+        )
+        for image_path in image_paths[:5]:
+            relative_path = image_path.relative_to(dataset_root)
+            sample_options[f"{label} · {relative_path.as_posix()}"] = image_path
+    return sample_options
 
 
 def render_upload_section() -> tuple:
@@ -23,20 +53,11 @@ def render_upload_section() -> tuple:
     image_name = "sample.png"
 
     if input_source == "Sample Image":
-        # Build sample list dynamically
-        sample_options = {}
-        if DATASET_ROOT.exists():
-            for cls_folder, label in [("Potential Dysgraphia", "PD"), ("Low Potential Dysgraphia", "LPD")]:
-                folder = DATASET_ROOT / cls_folder
-                if folder.exists():
-                    for img_file in sorted(folder.glob("*.jpg"))[:5]:  # Limit to 5 per class
-                        sample_options[f"{label}: {img_file.name}"] = img_file
-        else:
-            st.warning("Dataset not found. Place dataset under `data/raw/` or use Upload.")
+        sample_options = get_sample_options()
 
         if sample_options:
             selected = st.selectbox(
-                "Select verified dataset sample",
+                "Choose a handwriting sample",
                 options=list(sample_options.keys()),
                 label_visibility="collapsed",
             )
@@ -47,8 +68,10 @@ def render_upload_section() -> tuple:
                 image_name = sample_path.name
                 st.session_state["image_bytes"] = image_bytes
                 st.session_state["image_name"] = image_name
-            else:
+            elif not sample_path.is_file():
                 st.error(f"Sample not found: {sample_path}")
+        else:
+            st.info("No dataset samples found locally. Upload a handwriting image to preview it.")
 
     else:
         uploaded = st.file_uploader(
@@ -66,6 +89,9 @@ def render_upload_section() -> tuple:
                 image_name = uploaded.name
                 st.session_state["image_bytes"] = image_bytes
                 st.session_state["image_name"] = image_name
+
+    if image_bytes is not None:
+        st.image(image_bytes, caption=f"Selected image · {image_name}", width=320)
 
     # Polarity control
     st.markdown("---")
@@ -90,27 +116,39 @@ def render_preprocessing_preview(image_bytes, polarity_choice) -> bool:
     if image_bytes is None:
         return False
 
-    # Check if we need to re-preprocess
-    need_preprocess = (
-        st.session_state.get("analyzed_image_name") != st.session_state.get("image_name")
-        or st.session_state.get("analyzed_polarity") != polarity_choice
-        or "preprocessed" not in st.session_state
-    )
+    image_fingerprint = hashlib.sha256(image_bytes).hexdigest()
+    current_input = (image_fingerprint, polarity_choice)
+    previous_input = st.session_state.get("preprocessed_input")
+    if previous_input != current_input:
+        for key in (
+            "inference_result",
+            "analyzed_input",
+            "preprocessed",
+            "preproc_stages",
+            "preproc_viewer_stage",
+        ):
+            st.session_state.pop(key, None)
 
-    if need_preprocess:
-        st.session_state.pop("inference_result", None)
+    # Check if we need to re-preprocess
+    need_preprocess = st.session_state.get("preprocessed_input") != current_input
 
     try:
-        with st.spinner("Preprocessing..."):
-            rgb_preview, gray_preview, mask_preview, is_light_detected = load_and_preprocess_image(
-                image_bytes, polarity=polarity_choice
-            )
-        st.session_state["preprocessed"] = {
-            "rgb": rgb_preview,
-            "gray": gray_preview,
-            "mask": mask_preview,
-            "is_light": is_light_detected,
-        }
+        if need_preprocess:
+            with st.spinner("Preprocessing..."):
+                rgb_preview, gray_preview, mask_preview, is_light_detected = load_and_preprocess_image(
+                    image_bytes, polarity=polarity_choice
+                )
+            st.session_state["preprocessed"] = {
+                "rgb": rgb_preview,
+                "gray": gray_preview,
+                "mask": mask_preview,
+                "is_light": is_light_detected,
+            }
+            st.session_state["preprocessed_input"] = current_input
+        else:
+            preview = st.session_state["preprocessed"]
+            rgb_preview = preview["rgb"]
+            is_light_detected = preview["is_light"]
         h, w = rgb_preview.shape[:2]
         mode_desc = "Light background" if is_light_detected else "Dark background"
         st.caption(f"**Loaded**: `{st.session_state.get('image_name', 'sample.png')}`  |  `{w}×{h}` px  |  Detected: `{mode_desc}`")

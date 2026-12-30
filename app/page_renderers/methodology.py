@@ -1,6 +1,14 @@
 """Methodology page for GraphiSense."""
 
+import subprocess
+import sys
+from pathlib import Path
+
 import streamlit as st
+
+from src.dataset_discovery import SUPPORTED_IMAGE_EXTENSIONS, discover_class_folders
+
+ROOT = Path(__file__).resolve().parents[2]
 
 
 def render_methodology_page():
@@ -57,11 +65,11 @@ def render_methodology_page():
 
     st.markdown("### 📊 Evaluation Methodology")
     st.markdown("""
-    **Random Forest**: Stratified 5-fold cross-validation (N=249). Metrics: accuracy, balanced accuracy, precision, recall (per class), F1, ROC-AUC.
+    **Random Forest**: Stratified 5-fold cross-validation. Metrics: accuracy, balanced accuracy, precision, recall (per class), F1, ROC-AUC.
 
     **CNN**: Held-out test split (15%). Metrics: accuracy, balanced accuracy, per-class precision/recall/F1, ROC-AUC, confusion matrix.
 
-    ⚠️ **Important**: RF uses 5-fold CV; CNN uses held-out test split. Direct comparison requires identical evaluation protocol.
+    **Dataset consistency**: Both training pipelines select the same PD/LPD class-folder pair under `data/raw`. If several pairs are present at the root or multiple nested datasets are found, select one dataset directory explicitly. RF and CNN scores are not a direct comparison unless their evaluation protocols also match.
 
     **Dataset limitations**: No participant/writer IDs available. Image-level splitting may yield optimistic estimates if multiple samples from same writer appear in both train and test sets.
     """)
@@ -115,7 +123,8 @@ graphisense/
 ├── data/
 │   ├── raw/                    # Raw image storage (dataset excluded via .gitignore)
 │   │   ├── README.md
-│   │   └── handwriting/        # Dataset directory
+│   │   ├── Potential Dysgraphia/
+│   │   └── Low Potential Dysgraphia/
 │   └── processed/              # Intermediate preprocessed data
 ├── notebooks/
 │   ├── Stepwise-Guided-Notebook.ipynb
@@ -126,14 +135,9 @@ graphisense/
 │   ├── models/                 # Saved pipelines
 │   │   ├── model_pipeline.joblib       # Random Forest pipeline
 │   │   ├── model_metadata.json         # Random Forest metadata
-│   │   └── cnn_dysgraphia/             # CNN checkpoints (new dataset2 model)
-│   │       └── checkpoints/
-│   │           ├── best_model.pt
+│   │   └── cnn/
+│   │       ├── checkpoints/best_model.pt
 │   │       └── evaluation_results.json
-│   │   └── cnn/                        # Legacy Mendeley-trained CNN (retained for comparison)
-│   │       └── checkpoints/
-│   │           ├── best_model.pt
-│   │       └── final_model.pt
 │   └── reports/                # Statistical and model evaluation markdown reports
 ├── src/
 │   ├── features/               # Static feature extraction
@@ -153,8 +157,8 @@ graphisense/
         st.code("outputs/models/model_metadata.json")
     with col2:
         st.markdown("**CNN/ResNet-18**")
-        st.code("outputs/models/cnn_dysgraphia/checkpoints/best_model.pt")
-        st.code("outputs/models/cnn_dysgraphia/evaluation_results.json")
+        st.code("outputs/models/cnn/checkpoints/best_model.pt")
+        st.code("outputs/models/cnn/evaluation_results.json")
 
     st.markdown("### How to Run")
     st.code("""
@@ -166,16 +170,16 @@ pip install -r requirements.txt
 #    ├── Potential Dysgraphia/
 #    └── Low Potential Dysgraphia/
 
-# 3. Generate features & train RF (auto-discovers all datasets)
+# 3. Generate features & train RF on data/raw
 python -m src.features.build_feature_dataset
 python -m src.features.analyze_features
 python -m src.models.train_evaluate
 
-# 4. Train CNN on the supplementary dataset (optional)
-python -m src.models.cnn_train --dataset-root "data/raw/dataset2/Normal and Dysgraphia/Train" --output-dir outputs/models/cnn_dysgraphia --epochs 50
+# 4. Train CNN on the same data/raw dataset
+python -m src.models.cnn_train --dataset-root data/raw --output-dir outputs/models/cnn
 
 # 5. Evaluate CNN
-python -m src.models.cnn_evaluate --checkpoint outputs/models/cnn_dysgraphia/checkpoints/best_model.pt
+python -m src.models.cnn_evaluate --checkpoint outputs/models/cnn/checkpoints/best_model.pt
 
 # 6. Launch Streamlit app
 streamlit run app/main.py
@@ -185,192 +189,155 @@ streamlit run app/main.py
     st.markdown("""
     - **No participant IDs**: Dataset lacks writer identifiers; image-level splits may overestimate generalization
     - **Static images only**: Cannot measure dynamic properties (pressure, velocity, acceleration)
-    - **CNN evaluation**: Held-out test set (N=1,036 from the supplementary dataset, 100% accuracy, best epoch 1); the older Mendeley-trained CNN (N=38 test, epoch 13) is retained at `outputs/models/cnn/` for comparison
+    - **Model artifacts**: Evaluation metrics appear only after training and evaluation artifacts are generated locally
     - **Research prototype**: Not validated for clinical use; screening support only
     """)
 
 
 def render_comparison_page():
-    """Render the RF vs CNN Comparison page."""
-    st.markdown("## RF vs CNN Comparison")
-    st.warning("""
-    ⚠️ **Evaluation Protocol Difference**
+    """Show only metrics backed by local evaluation artifacts."""
+    import pandas as pd
+    from app.services import load_rf_metrics_for_comparison, load_cnn_metrics_for_comparison
 
-    - **Random Forest**: 5-Fold Cross-Validation (N=249) — metrics are cross-validation estimates with standard deviation
-    - **CNN/ResNet-18**: Held-out test split (15% = 1,036 images from supplementary dataset) — metrics are single test-set estimates (100% accuracy, best epoch 1)
-
-    These evaluation protocols are **not directly comparable**. A fair comparison would require both models to be evaluated on the same held-out test set using the same protocol.
-    """)
-
-    st.markdown("### Key Dataset Information")
-    col_d1, col_d2, col_d3, col_d4 = st.columns(4)
-    with col_d1:
-        st.metric("RF Total Images (Mendeley)", "249")
-    with col_d2:
-        st.metric("CNN Training (Dataset2)", "6,905")
-    with col_d3:
-        st.metric("CNN Validation (Dataset2)", "1,036")
-    with col_d4:
-        st.metric("CNN Test (Dataset2)", "1,036")
-
-    st.caption("CNN trained on supplementary dataset2 (8,503 total: 6,905 train, 1,036 val, 1,036 test). Best checkpoint at Epoch 1 (100% accuracy). "
-               "RF uses 9 handcrafted features on 249 Mendeley images via 5-fold CV. Legacy CNN (N=38 test, epoch 13) at outputs/models/cnn/.")
-
-    st.divider()
-
-    from app.services import load_rf_metrics_for_comparison, load_cnn_metrics_for_comparison, load_rf_confusion_matrix
-    import numpy as np
-    from app.components.charts import (
-        plot_confusion_matrix,
-        plot_protocol_aware_metric_comparison,
-        plot_rf_cnn_confusion_matrices,
-        plot_rf_cnn_per_class_comparison,
+    st.markdown("## Model Evaluation")
+    st.caption(
+        "Both training pipelines use the same PD/LPD dataset selected under `data/raw`. "
+        "Evaluation results appear here only when their local artifacts are available."
     )
 
-    # Load metrics
+    dataset_root = ROOT / "data" / "raw"
+    try:
+        selected_root, (pd_name, lpd_name) = discover_class_folders(dataset_root)
+        class_counts = {
+            class_name: sum(
+                1
+                for image_path in (selected_root / class_name).rglob("*")
+                if image_path.is_file()
+                and image_path.suffix.lower() in SUPPORTED_IMAGE_EXTENSIONS
+            )
+            for class_name in (pd_name, lpd_name)
+        }
+        total_images = sum(class_counts.values())
+        dataset_ready = min(class_counts.values()) >= 5
+        st.caption(
+            f"Selected dataset: `{selected_root.relative_to(dataset_root) or Path('.')}` · "
+            f"PD {class_counts[pd_name]} · LPD {class_counts[lpd_name]} · "
+            f"{total_images} images total."
+        )
+        if not dataset_ready:
+            st.warning("At least five images per class are needed for stratified 5-fold RF evaluation.")
+    except FileNotFoundError:
+        dataset_ready = False
+        st.warning(
+            "No PD/LPD dataset was found under `data/raw`. Add the two class folders there "
+            "before running training; no placeholder metrics will be shown."
+        )
+    except ValueError as exc:
+        dataset_ready = False
+        st.error(f"Cannot select one training dataset: {exc}")
+
+    if st.button(
+        "Train and evaluate both models",
+        type="primary",
+        disabled=not dataset_ready,
+        help="Runs Random Forest cross-validation and CNN train/validation/test evaluation on the selected dataset.",
+    ):
+        commands = (
+            (
+                "Random Forest",
+                [
+                    sys.executable,
+                    "-m",
+                    "src.models.train_evaluate",
+                ],
+            ),
+            (
+                "CNN / ResNet-18",
+                [
+                    sys.executable,
+                    "-m",
+                    "src.models.cnn_train",
+                    "--dataset-root",
+                    str(dataset_root),
+                    "--output-dir",
+                    str(ROOT / "outputs" / "models" / "cnn"),
+                ],
+            ),
+        )
+        run_logs = []
+        with st.spinner("Training and evaluating both models on the selected dataset..."):
+            for model_name, command in commands:
+                completed = subprocess.run(
+                    command,
+                    cwd=ROOT,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                run_logs.append((model_name, completed))
+                if completed.returncode != 0:
+                    break
+
+        with st.expander("Training output", expanded=any(run.returncode != 0 for _, run in run_logs)):
+            for model_name, run in run_logs:
+                st.markdown(f"**{model_name}**")
+                output = "\n".join(part for part in (run.stdout, run.stderr) if part.strip())
+                st.code(output or "Completed without console output.")
+                if run.returncode != 0:
+                    st.error(f"{model_name} training failed (exit code {run.returncode}).")
+                    break
+            else:
+                st.success("Both models completed. Metrics below were reloaded from the new evaluation artifacts.")
+
     rf_metrics = load_rf_metrics_for_comparison()
     cnn_metrics = load_cnn_metrics_for_comparison()
+    columns = st.columns(2)
 
-    if rf_metrics is not None and cnn_metrics is not None:
-        # Main metrics comparison with protocol-aware charts
-        st.markdown("### Performance Comparison (Protocol-Aware)")
-        st.caption("Values shown as percentages. RF includes ±1 std dev from 5-fold CV. CNN is single held-out test (N=1,036).")
-
-        # Accuracy comparison
-        st.plotly_chart(
-            plot_protocol_aware_metric_comparison(
-                rf_metrics, cnn_metrics,
-                metric_key="accuracy_mean",
-                metric_name="Accuracy",
-                rf_std_key="accuracy_std",
-            ),
-            width="stretch",
-            key="comparison_accuracy",
-        )
-
-        # Balanced Accuracy comparison
-        st.plotly_chart(
-            plot_protocol_aware_metric_comparison(
-                rf_metrics, cnn_metrics,
-                metric_key="balanced_accuracy_mean",
-                metric_name="Balanced Accuracy",
-                rf_std_key="balanced_accuracy_std",
-            ),
-            width="stretch",
-            key="comparison_balanced_accuracy",
-        )
-
-        # F1-Score comparison
-        st.plotly_chart(
-            plot_protocol_aware_metric_comparison(
-                rf_metrics, cnn_metrics,
-                metric_key="f1_score_mean",
-                metric_name="F1-Score (PD)",
-                rf_std_key="f1_score_std",
-            ),
-            width="stretch",
-            key="comparison_f1",
-        )
-
-        # ROC-AUC comparison
-        st.plotly_chart(
-            plot_protocol_aware_metric_comparison(
-                rf_metrics, cnn_metrics,
-                metric_key="roc_auc_mean",
-                metric_name="ROC-AUC",
-                rf_std_key="roc_auc_std",
-            ),
-            width="stretch",
-            key="comparison_roc_auc",
-        )
-
-        st.divider()
-
-        # Confusion matrices side by side
-        st.markdown("### Confusion Matrix Comparison")
-        rf_cm = load_rf_confusion_matrix()
-        cnn_cm = cnn_metrics.get("test_confusion_matrix", [])
-
-        if rf_cm is not None or cnn_cm:
-            st.plotly_chart(
-                plot_rf_cnn_confusion_matrices(rf_cm, cnn_cm),
-                width="stretch",
-                key="comparison_confusion_matrices",
-            )
-        else:
-            st.info("Confusion matrices not available.")
-
-        st.divider()
-
-        # Per-class metrics comparison
-        st.markdown("### Per-Class Metrics Comparison")
-        st.plotly_chart(
-            plot_rf_cnn_per_class_comparison(rf_metrics, cnn_metrics),
-            width="stretch",
-            key="comparison_per_class",
-        )
-
-        st.divider()
-
-        # Summary table with exact values
-        st.markdown("### Numerical Summary")
-        test_metrics = cnn_metrics.get("test_metrics", {})
-
-        summary_data = {
-            "Metric": ["Accuracy", "Balanced Accuracy", "Precision (PD)", "Recall (PD)", "F1 (PD)", "ROC-AUC"],
-            "RF Set A (5-Fold CV)": [
-                f"{rf_metrics.get('accuracy_mean', 0)*100:.1f}% ± {rf_metrics.get('accuracy_std', 0)*100:.1f}%",
-                f"{rf_metrics.get('balanced_accuracy_mean', 0)*100:.1f}% ± {rf_metrics.get('balanced_accuracy_std', 0)*100:.1f}%",
-                f"{rf_metrics.get('precision_pd_mean', 0)*100:.1f}% ± {rf_metrics.get('precision_std', 0)*100:.1f}%",
-                f"{rf_metrics.get('recall_pd_mean', 0)*100:.1f}% ± {rf_metrics.get('recall_pd_std', 0)*100:.1f}%",
-                f"{rf_metrics.get('f1_pd_mean', 0)*100:.1f}% ± {rf_metrics.get('f1_score_std', 0)*100:.1f}%",
-                f"{rf_metrics.get('roc_auc_mean', 0)*100:.1f}% ± {rf_metrics.get('roc_auc_std', 0)*100:.1f}%",
-            ],
-            "CNN (Held-Out Test)": [
-                f"{test_metrics.get('accuracy', 0)*100:.1f}%",
-                f"{test_metrics.get('balanced_accuracy', 0)*100:.1f}%",
-                f"{test_metrics.get('precision_pd', 0)*100:.1f}%",
-                f"{test_metrics.get('recall_pd', 0)*100:.1f}%",
-                f"{test_metrics.get('f1_pd', 0)*100:.1f}%",
-                f"{test_metrics.get('roc_auc', 0)*100:.1f}%",
-            ],
-        }
-        import pandas as pd
-        st.dataframe(pd.DataFrame(summary_data), width="stretch", hide_index=True)
-
-        # Protocol reminder
-        st.info("""
-        **Protocol Reminder**: RF uses stratified 5-fold cross-validation on 249 Mendeley images.
-        CNN uses a single held-out test set of 1,036 images from the supplementary dataset2 (15% split).
-        These are descriptive results from different evaluation protocols and different datasets — not a controlled head-to-head comparison.
-        """)
-
-        # CNN-specific details
-        st.markdown("### CNN Training Details (New Model - Dataset2)")
-        col_c1, col_c2, col_c3 = st.columns(3)
-        with col_c1:
-            st.metric("Best Epoch", "1")
-            st.metric("Test Accuracy", f"{test_metrics.get('accuracy', 0)*100:.1f}%")
-        with col_c2:
-            st.metric("Test Balanced Acc", f"{test_metrics.get('balanced_accuracy', 0)*100:.1f}%")
-            st.metric("Test ROC-AUC", f"{test_metrics.get('roc_auc', 0)*100:.1f}%")
-        with col_c3:
-            st.metric("Test F1 (PD)", f"{test_metrics.get('f1_pd', 0)*100:.1f}%")
-            st.metric("Test F1 (LPD)", f"{test_metrics.get('f1_lpd', 0)*100:.1f}%")
-
-        st.caption("New CNN model trained on dataset2 (8,503 images). Legacy Mendeley-trained CNN (epoch 13, N=38 test) at outputs/models/cnn/.")
-
-        # RF feature importance note
-        st.markdown("### RF Model Details (Set A - 9 Features)")
-        st.caption("""
-        The RF model uses 9 handcrafted features: ink_density, centroid_x_norm, centroid_y_norm,
-        active_row_ratio, component_aspect_ratio_mean, component_aspect_ratio_std,
-        stroke_width_mean, stroke_width_median, stroke_width_std.
-        """)
-
+    if rf_metrics is None:
+        with columns[0]:
+            st.info("Random Forest evaluation is not available. Train and evaluate the model to generate metrics.")
     else:
-        st.info("Comparison requires both models to be trained and evaluated.")
-        if rf_metrics is None:
-            st.warning("Random Forest metrics not found.")
-        if cnn_metrics is None:
-            st.warning("CNN evaluation results not found.")
+        with columns[0]:
+            st.markdown("### Random Forest")
+            st.caption("Stratified cross-validation")
+            rf_rows = []
+            for label, key, std_key in (
+                ("Accuracy", "accuracy_mean", "accuracy_std"),
+                ("Balanced accuracy", "balanced_accuracy_mean", "balanced_accuracy_std"),
+                ("F1 score", "f1_score_mean", "f1_score_std"),
+                ("ROC-AUC", "roc_auc_mean", "roc_auc_std"),
+            ):
+                if rf_metrics.get(key) is not None:
+                    value = f"{rf_metrics[key] * 100:.1f}%"
+                    if rf_metrics.get(std_key) is not None:
+                        value += f" ± {rf_metrics[std_key] * 100:.1f}%"
+                    rf_rows.append({"Metric": label, "Value": value})
+            if rf_rows:
+                st.dataframe(pd.DataFrame(rf_rows), width="stretch", hide_index=True)
+
+    if cnn_metrics is None:
+        with columns[1]:
+            st.info("CNN evaluation is not available. Train and evaluate the model to generate metrics.")
+    else:
+        with columns[1]:
+            st.markdown("### CNN / ResNet-18")
+            st.caption("Held-out test set")
+            test_metrics = cnn_metrics.get("test_metrics", {})
+            cnn_rows = [
+                {"Metric": label, "Value": f"{test_metrics[key] * 100:.1f}%"}
+                for label, key in (
+                    ("Accuracy", "accuracy"),
+                    ("Balanced accuracy", "balanced_accuracy"),
+                    ("F1 score (PD)", "f1_pd"),
+                    ("F1 score (LPD)", "f1_lpd"),
+                    ("ROC-AUC", "roc_auc"),
+                )
+                if test_metrics.get(key) is not None
+            ]
+            if cnn_rows:
+                st.dataframe(pd.DataFrame(cnn_rows), width="stretch", hide_index=True)
+
+    st.warning(
+        "These metrics use different evaluation protocols and are not a controlled head-to-head comparison. "
+        "Review each model's evaluation setup before interpreting differences."
+    )

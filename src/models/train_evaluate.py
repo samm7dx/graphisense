@@ -177,9 +177,13 @@ def build_pipeline(model_type: str, random_state: int = 42) -> Pipeline:
             (
                 "clf",
                 RandomForestClassifier(
-                    n_estimators=100,
-                    max_depth=5,
-                    min_samples_split=4,
+                    n_estimators=300,
+                    max_depth=12,
+                    min_samples_split=2,
+                    min_samples_leaf=1,
+                    max_features="sqrt",
+                    class_weight="balanced_subsample",
+                    criterion="entropy",
                     random_state=random_state,
                     n_jobs=-1,
                 ),
@@ -408,7 +412,11 @@ def generate_evaluation_plots(
     ax.set_ylim([-0.01, 1.01])
     ax.set_xlabel("False Positive Rate (1 - Specificity)", fontsize=11)
     ax.set_ylabel("True Positive Rate (Sensitivity / PD Recall)", fontsize=11)
-    ax.set_title("5-Fold Cross-Validated Out-of-Fold ROC Curves (N=249)", fontsize=13, fontweight="bold")
+    ax.set_title(
+        f"5-Fold Cross-Validated Out-of-Fold ROC Curves (N={len(y_true)})",
+        fontsize=13,
+        fontweight="bold",
+    )
     ax.legend(loc="lower right", fontsize=9)
     ax.grid(True, linestyle="--", alpha=0.5)
 
@@ -476,7 +484,7 @@ def generate_model_evaluation_report(
 
 ## 1. Experimental Setup & Protocol
 
-- **Dataset**: Mendeley Potential Dysgraphia Dataset (N=249 total: 114 PD, 135 LPD).
+- **Dataset**: Selected PD/LPD class-folder pair under `data/raw`.
 - **Evaluation Strategy**: 5-Fold Stratified Cross-Validation (`random_state=42`).
 - **Data Leakage Prevention**: All feature scaling (`StandardScaler`) is enclosed within scikit-learn `Pipeline` objects, ensuring scalers are fit strictly on training folds and applied out-of-fold to validation folds.
 - **Evaluated Models**:
@@ -628,7 +636,7 @@ def train_and_save_final_model(
         ),
         "disclaimer": (
             "Experimental academic screening baseline; not a clinical medical diagnosis. "
-            "Trained on the Mendeley Potential Dysgraphia Dataset."
+            "Trained on the selected PD/LPD dataset."
         ),
     }
 
@@ -640,11 +648,14 @@ def train_and_save_final_model(
 
 def main() -> None:
     """Run Phase 4 model evaluation pipeline and save all deliverables."""
+    from src.features.build_feature_dataset import build_feature_table
+
     csv_path = Path("outputs/features/features.csv")
     fig_dir = Path("outputs/figures")
     report_csv = Path("outputs/reports/model_evaluation_metrics.csv")
     report_md = Path("outputs/reports/model_evaluation_report.md")
 
+    build_feature_table(dataset_dir="data/raw", output_csv=csv_path)
     print("Running GraphiSense Phase 4 evaluation pipeline...")
     results_bundle = run_all_evaluations(csv_path, random_state=42)
 

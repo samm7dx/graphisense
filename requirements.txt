@@ -7,7 +7,7 @@ scipy
 joblib
 jupyter
 ipykernel
-streamlit
+streamlit>=1.57.0
 pytest
 plotly
 torch

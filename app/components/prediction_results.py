@@ -5,6 +5,25 @@ import cv2
 import numpy as np
 
 
+def render_expandable_preview(title: str, image: np.ndarray, key: str):
+    """Render a compact preview and open a larger dialog when requested."""
+    preview_col = st.columns([1, 1, 1])[1]
+    with preview_col:
+        st.markdown('<div class="gs-image-preview">', unsafe_allow_html=True)
+        st.image(image, clamp=True, width="stretch")
+        st.markdown("</div>", unsafe_allow_html=True)
+
+    @st.dialog(title, width="large")
+    def show_full_preview():
+        st.image(image, clamp=True, width="stretch")
+        st.caption(title)
+
+    st.markdown('<div class="gs-image-action">', unsafe_allow_html=True)
+    if st.button("View full size", key=f"{key}_expand", width="stretch"):
+        show_full_preview()
+    st.markdown("</div>", unsafe_allow_html=True)
+
+
 def render_prediction_results(result: dict):
     """Render the full prediction results display."""
     label = result["predicted_label"]
@@ -51,12 +70,12 @@ def render_prediction_results(result: dict):
     c_orig, c_proc = st.columns(2)
     with c_orig:
         st.markdown('<div class="image-caption">Original Image</div>', unsafe_allow_html=True)
-        st.image(rgb_img, width=320)
+        render_expandable_preview("Original handwriting image", rgb_img, "result_original")
     with c_proc:
         fg_pct = (binary_mask == 255).mean() * 100
         mode_tag = "Light background" if is_light else "Dark background"
         st.markdown(f'<div class="image-caption">Binary Mask (Otsu, foreground {fg_pct:.1f}%, {mode_tag})</div>', unsafe_allow_html=True)
-        st.image(binary_mask, clamp=True, width=320)
+        render_expandable_preview("Binary mask preview", binary_mask, "result_binary")
 
     return features_used, all_features, meta
 
@@ -70,11 +89,11 @@ def render_preprocessing_preview_while_waiting(preprocessed: dict):
     c_orig, c_proc = st.columns(2)
     with c_orig:
         st.markdown('<div class="image-caption">Original Image</div>', unsafe_allow_html=True)
-        st.image(rgb_img, width=320)
+        render_expandable_preview("Original handwriting image", rgb_img, "waiting_original")
     with c_proc:
         fg_pct = (binary_mask == 255).mean() * 100
         mode_tag = "Light background" if is_light else "Dark background"
         st.markdown(f'<div class="image-caption">Binary Mask (Otsu, foreground {fg_pct:.1f}%, {mode_tag})</div>', unsafe_allow_html=True)
-        st.image(binary_mask, clamp=True, width=320)
+        render_expandable_preview("Binary mask preview", binary_mask, "waiting_binary")
 
     st.info("Click **Analyze handwriting** to run feature extraction and model inference.")

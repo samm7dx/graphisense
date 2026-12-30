@@ -9,7 +9,6 @@ MODEL_PATH = ROOT / "outputs" / "models" / "model_pipeline.joblib"
 METADATA_PATH = ROOT / "outputs" / "models" / "model_metadata.json"
 
 
-@st.cache_data(show_spinner=False)
 def load_model_metadata() -> Optional[Dict[str, Any]]:
     """Load model metadata with caching."""
     try:
