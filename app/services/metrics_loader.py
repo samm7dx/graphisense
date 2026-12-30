@@ -8,7 +8,7 @@ import json
 ROOT = Path(__file__).resolve().parents[2]
 
 RF_METRICS_CSV = ROOT / "outputs" / "reports" / "model_evaluation_metrics.csv"
-CNN_EVAL_JSON = ROOT / "outputs" / "models" / "cnn_combined" / "evaluation_results.json"
+CNN_EVAL_JSON = ROOT / "outputs" / "models" / "cnn" / "evaluation_results.json"
 
 
 def load_rf_metrics() -> Optional[pd.DataFrame]:
@@ -70,21 +70,26 @@ def load_rf_metrics_for_comparison() -> Optional[Dict[str, Any]]:
         return None
 
     # The CSV has mean/std columns, format for comparison
+    source_fields = {
+        "accuracy_mean": "accuracy_mean",
+        "accuracy_std": "accuracy_std",
+        "balanced_accuracy_mean": "balanced_accuracy_mean",
+        "balanced_accuracy_std": "balanced_accuracy_std",
+        "f1_score_mean": "f1_score_mean",
+        "f1_score_std": "f1_score_std",
+        "roc_auc_mean": "roc_auc_mean",
+        "roc_auc_std": "roc_auc_std",
+        "precision_pd_mean": "precision_mean",
+        "precision_lpd_mean": "precision_mean",
+        "recall_pd_mean": "recall_pd_mean",
+        "recall_lpd_mean": "recall_lpd_mean",
+        "f1_pd_mean": "f1_score_mean",
+        "f1_lpd_mean": "f1_score_mean",
+    }
     return {
-        "accuracy_mean": metrics.get("accuracy_mean", 0),
-        "accuracy_std": metrics.get("accuracy_std", 0),
-        "balanced_accuracy_mean": metrics.get("balanced_accuracy_mean", 0),
-        "balanced_accuracy_std": metrics.get("balanced_accuracy_std", 0),
-        "f1_score_mean": metrics.get("f1_score_mean", 0),
-        "f1_score_std": metrics.get("f1_score_std", 0),
-        "roc_auc_mean": metrics.get("roc_auc_mean", 0),
-        "roc_auc_std": metrics.get("roc_auc_std", 0),
-        "precision_pd_mean": metrics.get("precision_mean", 0),  # macro precision
-        "precision_lpd_mean": metrics.get("precision_mean", 0),
-        "recall_pd_mean": metrics.get("recall_pd_mean", 0),
-        "recall_lpd_mean": metrics.get("recall_lpd_mean", 0),
-        "f1_pd_mean": metrics.get("f1_score_mean", 0),
-        "f1_lpd_mean": metrics.get("f1_score_mean", 0),
+        output_key: metrics[source_key]
+        for output_key, source_key in source_fields.items()
+        if source_key in metrics and pd.notna(metrics[source_key])
     }
 
 
@@ -98,17 +103,22 @@ def load_cnn_metrics_for_comparison() -> Optional[Dict[str, Any]]:
     if not test_metrics:
         return None
 
+    metric_keys = (
+        "accuracy",
+        "balanced_accuracy",
+        "f1_pd",
+        "f1_lpd",
+        "roc_auc",
+        "precision_pd",
+        "precision_lpd",
+        "recall_pd",
+        "recall_lpd",
+    )
     return {
         "test_metrics": {
-            "accuracy": test_metrics.get("accuracy", 0),
-            "balanced_accuracy": test_metrics.get("balanced_accuracy", 0),
-            "f1_pd": test_metrics.get("f1_pd", 0),
-            "f1_lpd": test_metrics.get("f1_lpd", 0),
-            "roc_auc": test_metrics.get("roc_auc", 0),
-            "precision_pd": test_metrics.get("precision_pd", 0),
-            "precision_lpd": test_metrics.get("precision_lpd", 0),
-            "recall_pd": test_metrics.get("recall_pd", 0),
-            "recall_lpd": test_metrics.get("recall_lpd", 0),
+            key: test_metrics[key]
+            for key in metric_keys
+            if key in test_metrics and test_metrics[key] is not None
         },
         "test_confusion_matrix": test_metrics.get("confusion_matrix", []),
     }
