@@ -35,6 +35,8 @@ GraphiSense is an experimental academic research prototype designed to investiga
 
 5. **Generalization**: Predictions on training or validation samples must not be presented as evidence of clinical generalization to unconstrained handwriting or diverse classroom populations.
 
+6. **Metric Interpretation**: CNN test metrics use the saved image-level split and research labels. A dataset-content fingerprint improves reproducibility, but Brier scores and reliability curves do not calibrate the model or establish clinical validity.
+
 ---
 
 ## Technologies & Stack
@@ -147,7 +149,7 @@ GraphiSense executes a modular CV/ML pipeline with two analysis modes:
 3. **CNN Dataset & Transforms** (`src/models/cnn_dataset.py`):
    - Discovers nested dataset structures, maps `PD`/`LPD` → 1/0
    - ImageNet normalization + augmentations (flip, rotation, color jitter)
-   - Stratified train/val/test splits
+   - Stratified image-level train/val/test splits; writer IDs are not available
 
 4. **ResNet-18 Transfer Learning** (`src/models/cnn_model.py`):
    - Pretrained ImageNet weights, binary classification head
@@ -161,8 +163,9 @@ GraphiSense executes a modular CV/ML pipeline with two analysis modes:
    - Loads frozen checkpoint, applies ImageNet transforms, returns probabilities
 
 7. **Held-Out Evaluation** (`src/models/cnn_evaluate.py`):
-   - Evaluates on isolated test split using saved metadata
-   - Reports accuracy, balanced accuracy, per-class P/R/F1, ROC-AUC, CM
+   - Evaluates the best validation-loss checkpoint on the exact saved test split
+   - Verifies a SHA-256 manifest of ordered image paths, labels, and image contents; refuses missing or mismatched split metadata
+   - Reports accuracy, balanced accuracy, per-class P/R/F1, ROC-AUC, Brier score, confusion matrix, ROC and reliability curves
 
 ### Interactive Application Interface (`app/main.py`)
 

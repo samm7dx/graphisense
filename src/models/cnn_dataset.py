@@ -4,6 +4,7 @@ Handles dataset discovery, label mapping, transforms, and data splits.
 """
 
 import json
+import hashlib
 import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, Union
@@ -331,7 +332,8 @@ def save_split_metadata(
     labels: List[int],
     output_path: Union[str, Path],
     config: Dict[str, Any],
-) -> None:
+    dataset_root: Optional[Union[str, Path]] = None,
+) -> Optional[str]:
     """Save split metadata for reproducibility."""
     output_path = Path(output_path)
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -346,14 +348,54 @@ def save_split_metadata(
         "train_indices": to_list(train_indices),
         "val_indices": to_list(val_indices),
         "test_indices": to_list(test_indices),
-        "image_paths": [str(p) for p in image_paths],
+        "image_paths": [str(Path(p).resolve()) for p in image_paths],
         "labels": to_list(labels),
         "class_mapping": IDX_TO_LABEL,
         "config": config,
     }
+    dataset_fingerprint = None
+    if dataset_root is not None:
+        dataset_fingerprint = config.get("dataset_manifest_sha256")
+        if dataset_fingerprint is None:
+            dataset_fingerprint = compute_dataset_fingerprint(
+                image_paths, labels, dataset_root
+            )
+        metadata["dataset_root"] = str(Path(dataset_root).resolve())
+        metadata["dataset_manifest_sha256"] = dataset_fingerprint
 
     with open(output_path, "w", encoding="utf-8") as f:
         json.dump(metadata, f, indent=2)
+    return dataset_fingerprint
+
+
+def compute_dataset_fingerprint(
+    image_paths: List[Path],
+    labels: List[int],
+    dataset_root: Union[str, Path],
+) -> str:
+    """Hash the ordered path, label, and file contents for a dataset manifest."""
+    if len(image_paths) != len(labels):
+        raise ValueError("image_paths and labels must have the same length")
+
+    root = Path(dataset_root).resolve()
+    digest = hashlib.sha256()
+    for image_path, label in zip(image_paths, labels):
+        path = Path(image_path).resolve()
+        try:
+            relative_path = path.relative_to(root).as_posix()
+        except ValueError as exc:
+            raise ValueError(f"Image path is outside dataset root: {path}") from exc
+
+        digest.update(relative_path.encode("utf-8"))
+        digest.update(b"\0")
+        digest.update(str(int(label)).encode("ascii"))
+        digest.update(b"\0")
+        with path.open("rb") as image_file:
+            for chunk in iter(lambda: image_file.read(1024 * 1024), b""):
+                digest.update(chunk)
+        digest.update(b"\0")
+
+    return digest.hexdigest()
 
 
 def load_split_metadata(path: Union[str, Path]) -> Dict[str, Any]:

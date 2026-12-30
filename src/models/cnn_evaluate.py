@@ -11,9 +11,11 @@ from typing import Any, Dict, List, Optional, Tuple, Union
 import numpy as np
 import torch
 import torch.nn as nn
+from sklearn.calibration import calibration_curve
 from sklearn.metrics import (
     accuracy_score,
     balanced_accuracy_score,
+    brier_score_loss,
     classification_report,
     confusion_matrix,
     f1_score,
@@ -30,7 +32,7 @@ if str(_REPO_ROOT) not in sys.path:
 
 from src.models.cnn_dataset import (
     HandwritingDataset,
-    create_data_splits,
+    compute_dataset_fingerprint,
     discover_dataset,
     get_transforms,
     load_split_metadata,
@@ -131,23 +133,69 @@ def calculate_detailed_metrics(
         y_true, y_pred, target_names=["LPD", "PD"], output_dict=True, zero_division=0
     )
 
-    # ROC-AUC if probabilities provided
-    if y_proba is not None and len(np.unique(y_true)) == 2:
-        try:
-            metrics["roc_auc"] = roc_auc_score(y_true, y_proba[:, 1])
+    if y_proba is not None:
+        pd_probabilities = y_proba[:, 1]
+        metrics["brier_score"] = float(brier_score_loss(y_true, pd_probabilities))
+        if len(np.unique(y_true)) == 2:
+            metrics["roc_auc"] = float(roc_auc_score(y_true, pd_probabilities))
 
-            # ROC curve data
-            fpr, tpr, thresholds = roc_curve(y_true, y_proba[:, 1])
+            fpr, tpr, thresholds = roc_curve(y_true, pd_probabilities)
             metrics["roc_curve"] = {
                 "fpr": fpr.tolist(),
                 "tpr": tpr.tolist(),
                 "thresholds": thresholds.tolist(),
             }
-        except Exception as e:
-            metrics["roc_auc"] = 0.0
-            metrics["roc_auc_error"] = str(e)
+            observed, predicted = calibration_curve(
+                y_true,
+                pd_probabilities,
+                n_bins=min(10, max(2, len(y_true) // 2)),
+                strategy="uniform",
+            )
+            metrics["calibration_curve"] = {
+                "fraction_of_positives": observed.tolist(),
+                "mean_predicted_value": predicted.tolist(),
+            }
 
     return metrics
+
+
+def verify_dataset_manifest(
+    split_data: Dict[str, Any],
+    image_paths: List[Path],
+    labels: List[int],
+    dataset_root: Union[str, Path],
+) -> str:
+    """Ensure evaluation uses the exact ordered dataset recorded at training."""
+    saved_paths = split_data.get("image_paths")
+    saved_labels = split_data.get("labels")
+    current_paths = [str(Path(path).resolve()) for path in image_paths]
+    current_labels = [int(label) for label in labels]
+    if saved_paths is None or saved_labels is None:
+        raise ValueError(
+            "Split metadata has no dataset manifest. Re-run training to create "
+            "a verifiable split_metadata.json."
+        )
+    if [str(Path(path).resolve()) for path in saved_paths] != current_paths:
+        raise ValueError(
+            "The discovered image paths or ordering differ from the training split. "
+            "Restore the original dataset or retrain before evaluating."
+        )
+    if [int(label) for label in saved_labels] != current_labels:
+        raise ValueError(
+            "Dataset labels differ from the training split. Restore the original "
+            "dataset or retrain before evaluating."
+        )
+
+    dataset_fingerprint = compute_dataset_fingerprint(
+        image_paths, labels, dataset_root
+    )
+    expected_fingerprint = split_data.get("dataset_manifest_sha256")
+    if expected_fingerprint and expected_fingerprint != dataset_fingerprint:
+        raise ValueError(
+            "Dataset contents differ from the training split fingerprint. "
+            "Restore the original dataset or retrain before evaluating."
+        )
+    return dataset_fingerprint
 
 
 def evaluate_checkpoint(
@@ -188,25 +236,26 @@ def evaluate_checkpoint(
     # Discover dataset
     image_paths, labels = discover_dataset(dataset_root)
 
-    # Load or create splits
+    # Reuse the exact training split; a re-created split cannot support a valid
+    # held-out evaluation of this checkpoint.
     if split_metadata_path is None:
         split_metadata_path = Path(checkpoint_path).parent.parent / "split_metadata.json"
 
-    if Path(split_metadata_path).exists():
-        print("Loading existing split...")
-        split_data = load_split_metadata(split_metadata_path)
-        train_indices = split_data["train_indices"]
-        val_indices = split_data["val_indices"]
-        test_indices = split_data["test_indices"]
-    else:
-        print("Creating new split (WARNING: may not match training split)...")
-        train_indices, val_indices, test_indices = create_data_splits(
-            image_paths, labels,
-            train_ratio=config.get("train_ratio", 0.7),
-            val_ratio=config.get("val_ratio", 0.15),
-            test_ratio=config.get("test_ratio", 0.15),
-            seed=config.get("seed", 42),
+    if not Path(split_metadata_path).is_file():
+        raise FileNotFoundError(
+            f"Training split metadata not found: {split_metadata_path}. "
+            "Re-run training or provide the split_metadata.json created with this checkpoint."
         )
+
+    print("Loading training split...")
+    split_data = load_split_metadata(split_metadata_path)
+    dataset_fingerprint = verify_dataset_manifest(
+        split_data, image_paths, labels, dataset_root
+    )
+
+    train_indices = split_data["train_indices"]
+    val_indices = split_data["val_indices"]
+    test_indices = split_data["test_indices"]
 
     # Create test dataset
     eval_transform = get_transforms(
@@ -237,7 +286,15 @@ def evaluate_checkpoint(
     # Add metadata
     results = {
         "checkpoint": str(checkpoint_path),
+        "checkpoint_epoch": metadata.get("epoch"),
         "model_config": config,
+        "dataset_root": str(Path(dataset_root).resolve()),
+        "dataset_manifest_sha256": dataset_fingerprint,
+        "split_metadata_path": str(Path(split_metadata_path).resolve()),
+        "split_strategy": split_data.get("config", {}).get(
+            "split_strategy", "stratified_image_level"
+        ),
+        "writer_independent": False,
         "test_metrics": metrics,
         "test_set_size": len(test_dataset),
         "test_class_distribution": {

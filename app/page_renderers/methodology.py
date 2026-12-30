@@ -67,11 +67,11 @@ def render_methodology_page():
     st.markdown("""
     **Random Forest**: Stratified 5-fold cross-validation. Metrics: accuracy, balanced accuracy, precision, recall (per class), F1, ROC-AUC.
 
-    **CNN**: Held-out test split (15%). Metrics: accuracy, balanced accuracy, per-class precision/recall/F1, ROC-AUC, confusion matrix.
+    **CNN**: The best validation-loss checkpoint is evaluated on the saved held-out test split. Results include accuracy, balanced accuracy, per-class precision/recall/F1, ROC-AUC, Brier score, confusion matrix, ROC curve, and a probability-reliability curve. The reliability curve describes predictions; it does not calibrate them.
 
-    **Dataset consistency**: Both training pipelines select the same PD/LPD class-folder pair under `data/raw`. If several pairs are present at the root or multiple nested datasets are found, select one dataset directory explicitly. RF and CNN scores are not a direct comparison unless their evaluation protocols also match.
+    **Dataset provenance**: CNN training records a SHA-256 fingerprint over the ordered image paths, labels, and file contents alongside the split. Evaluation verifies that manifest and refuses to silently create a replacement test split. Both training pipelines select the same PD/LPD class-folder pair under `data/raw`. If several pairs are present at the root or multiple nested datasets are found, select one dataset directory explicitly. RF and CNN scores are not a direct comparison unless their evaluation protocols also match.
 
-    **Dataset limitations**: No participant/writer IDs available. Image-level splitting may yield optimistic estimates if multiple samples from same writer appear in both train and test sets.
+    **Dataset limitations**: No participant/writer IDs are available. Splits are image-level, not writer-independent, and may yield optimistic estimates if a writer has multiple samples. Dataset labels are research categories, not independently verified diagnoses.
     """)
 
 
@@ -188,6 +188,8 @@ streamlit run app/main.py
     st.markdown("### Known Limitations")
     st.markdown("""
     - **No participant IDs**: Dataset lacks writer identifiers; image-level splits may overestimate generalization
+    - **Evaluation provenance**: CNN test results are tied to a content fingerprint and saved split; evaluation rejects changed or mismatched data
+    - **Probability reliability**: Brier score and reliability plots describe held-out probabilities; they do not calibrate the model
     - **Static images only**: Cannot measure dynamic properties (pressure, velocity, acceleration)
     - **Model artifacts**: Evaluation metrics appear only after training and evaluation artifacts are generated locally
     - **Research prototype**: Not validated for clinical use; screening support only
@@ -336,6 +338,58 @@ def render_comparison_page():
             ]
             if cnn_rows:
                 st.dataframe(pd.DataFrame(cnn_rows), width="stretch", hide_index=True)
+
+    if rf_metrics is not None or cnn_metrics is not None:
+        import plotly.graph_objects as go
+
+        metric_specs = (
+            ("Accuracy", "accuracy_mean", "accuracy_std", "accuracy"),
+            ("Balanced accuracy", "balanced_accuracy_mean", "balanced_accuracy_std", "balanced_accuracy"),
+            ("ROC-AUC", "roc_auc_mean", "roc_auc_std", "roc_auc"),
+        )
+        figure = go.Figure()
+        for model_name, source, color in (
+            ("Random Forest (5-fold CV)", rf_metrics or {}, "#0284C7"),
+            ("CNN (held-out test)", (cnn_metrics or {}).get("test_metrics", {}), "#D97706"),
+        ):
+            if model_name.startswith("Random Forest"):
+                values = [
+                    (label, source.get(rf_key), source.get(rf_std))
+                    for label, rf_key, rf_std, _ in metric_specs
+                    if source.get(rf_key) is not None
+                ]
+            else:
+                values = [
+                    (label, source.get(cnn_key), None)
+                    for label, _, _, cnn_key in metric_specs
+                    if source.get(cnn_key) is not None
+                ]
+            if values:
+                figure.add_trace(go.Bar(
+                    name=model_name,
+                    x=[row[0] for row in values],
+                    y=[row[1] for row in values],
+                    error_y={
+                        "type": "data",
+                        "array": [row[2] or 0 for row in values],
+                        "visible": model_name.startswith("Random Forest"),
+                    },
+                    marker_color=color,
+                ))
+        figure.update_layout(
+            title="Reference metrics (protocols differ; not a head-to-head test)",
+            yaxis_title="Score",
+            yaxis=dict(range=[0, 1]),
+            barmode="group",
+            height=380,
+            margin=dict(l=50, r=30, t=65, b=55),
+        )
+        st.plotly_chart(figure, width="stretch", key="model_protocol_reference_metrics")
+        st.caption(
+            "Random Forest bars show fold means with fold-to-fold standard deviation; "
+            "CNN bars show one held-out test score without an uncertainty interval. "
+            "These protocols do not support a controlled model ranking."
+        )
 
     st.warning(
         "These metrics use different evaluation protocols and are not a controlled head-to-head comparison. "
