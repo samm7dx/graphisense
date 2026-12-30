@@ -217,7 +217,11 @@ def generate_eda_plots(df: pd.DataFrame, feature_cols: List[str], output_dir: Pa
     ax.set_yticks(range(len(feature_cols)))
     ax.set_xticklabels(feature_cols, rotation=90, fontsize=9)
     ax.set_yticklabels(feature_cols, fontsize=9)
-    ax.set_title("Static Handwriting Features: Spearman Correlation Matrix (N=249)", fontsize=14, pad=15)
+    ax.set_title(
+        f"Static Handwriting Features: Spearman Correlation Matrix (N={len(df)})",
+        fontsize=14,
+        pad=15,
+    )
     plt.tight_layout()
     heatmap_path = output_dir / "feature_correlation_heatmap.png"
     plt.savefig(heatmap_path, dpi=180)
