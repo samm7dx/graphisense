@@ -36,7 +36,11 @@ def plot_feature_importance(importance_dict: dict) -> go.Figure:
     return fig
 
 
-def plot_confusion_matrix(cm: np.ndarray, labels: list = ["LPD", "PD"]) -> go.Figure:
+def plot_confusion_matrix(
+    cm: np.ndarray,
+    labels: list = ["LPD", "PD"],
+    title: str = "Out-of-Fold Confusion Matrix (5-Fold CV)",
+) -> go.Figure:
     """Create confusion matrix heatmap."""
     cm = np.array(cm)
     cm_norm = cm.astype(float) / cm.sum(axis=1, keepdims=True)
@@ -54,7 +58,7 @@ def plot_confusion_matrix(cm: np.ndarray, labels: list = ["LPD", "PD"]) -> go.Fi
         hovertemplate="True: %{y}<br>Pred: %{x}<br>Count: %{z}<extra></extra>",
     ))
     fig.update_layout(
-        title="Out-of-Fold Confusion Matrix (5-Fold CV)",
+        title=title,
         height=350,
         margin=dict(l=100, r=40, t=60, b=80),
         font=dict(family="Inter, system-ui", size=12),
@@ -479,7 +483,12 @@ def plot_probability_gauge(prob_pd: float, prob_lpd: float) -> go.Figure:
     return fig
 
 
-def plot_roc_curve(fpr: np.ndarray, tpr: np.ndarray, auc: float) -> go.Figure:
+def plot_roc_curve(
+    fpr: np.ndarray,
+    tpr: np.ndarray,
+    auc: float,
+    title: str = "ROC Curve",
+) -> go.Figure:
     """Create ROC curve from FPR/TPR arrays."""
     fig = go.Figure()
     fig.add_trace(go.Scatter(
@@ -495,11 +504,46 @@ def plot_roc_curve(fpr: np.ndarray, tpr: np.ndarray, auc: float) -> go.Figure:
         line=dict(color='#64748B', width=1, dash='dash'),
     ))
     fig.update_layout(
-        title="ROC Curve",
+        title=title,
         xaxis_title="False Positive Rate",
         yaxis_title="True Positive Rate",
         height=350,
         margin=dict(l=60, r=40, t=60, b=40),
+        plot_bgcolor="white",
+        showlegend=True,
+    )
+    fig.update_xaxes(gridcolor="#E2E8F0", range=[0, 1])
+    fig.update_yaxes(gridcolor="#E2E8F0", range=[0, 1])
+    return fig
+
+
+def plot_calibration_curve(
+    mean_predicted_value: np.ndarray,
+    fraction_of_positives: np.ndarray,
+) -> go.Figure:
+    """Show observed positive frequency against predicted PD probability."""
+    fig = go.Figure()
+    fig.add_trace(go.Scatter(
+        x=[0, 1],
+        y=[0, 1],
+        mode="lines",
+        name="Perfect reliability",
+        line=dict(color="#64748B", width=1, dash="dash"),
+    ))
+    fig.add_trace(go.Scatter(
+        x=mean_predicted_value,
+        y=fraction_of_positives,
+        mode="lines+markers",
+        name="Observed test frequencies",
+        line=dict(color="#D97706", width=2),
+        marker=dict(size=8),
+    ))
+    fig.update_layout(
+        title="Held-Out Test Probability Reliability",
+        xaxis_title="Mean predicted PD probability",
+        yaxis_title="Observed PD fraction",
+        height=350,
+        margin=dict(l=60, r=40, t=60, b=60),
         plot_bgcolor="white",
         showlegend=True,
     )

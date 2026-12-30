@@ -8,6 +8,7 @@ from pathlib import Path
 
 from app.services import (
     load_cnn_metadata,
+    load_cnn_evaluation,
     load_evaluation_metrics,
     load_features_dataset,
     load_model_metadata,
@@ -23,6 +24,7 @@ from app.components.charts import (
     plot_metrics_comparison,
     plot_confusion_matrix,
     plot_roc_curve,
+    plot_calibration_curve,
 )
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -221,61 +223,90 @@ def render_cnn_training_history_tab():
 
 
 def render_cnn_evaluation_tab():
-    """Render the CNN Evaluation tab."""
-    st.markdown("##### Held-Out Evaluation Results")
+    """Render held-out test evidence separately from validation diagnostics."""
+    st.markdown("##### Held-Out Test Evaluation")
+    evaluation = load_cnn_evaluation()
+    test_metrics = (evaluation or {}).get("test_metrics", {})
+
+    if test_metrics:
+        labels = [
+            ("Accuracy", "accuracy"),
+            ("Balanced accuracy", "balanced_accuracy"),
+            ("PD recall", "recall_pd"),
+            ("ROC-AUC", "roc_auc"),
+            ("Brier score", "brier_score"),
+        ]
+        metric_columns = st.columns(len(labels))
+        for column, (label, key) in zip(metric_columns, labels):
+            value = test_metrics.get(key)
+            with column:
+                st.metric(label, f"{value:.3f}" if value is not None else "N/A")
+
+        row_left, row_right = st.columns(2)
+        confusion = test_metrics.get("confusion_matrix")
+        if confusion:
+            with row_left:
+                st.plotly_chart(
+                    plot_confusion_matrix(
+                        np.asarray(confusion),
+                        labels=test_metrics.get("confusion_matrix_labels", ["LPD", "PD"]),
+                        title="Held-Out Test Confusion Matrix",
+                    ),
+                    width="stretch",
+                    key="cnn_test_cm",
+                )
+
+        roc = test_metrics.get("roc_curve")
+        if roc and test_metrics.get("roc_auc") is not None:
+            with row_right:
+                st.plotly_chart(
+                    plot_roc_curve(
+                        np.asarray(roc["fpr"]),
+                        np.asarray(roc["tpr"]),
+                        test_metrics["roc_auc"],
+                        title="Held-Out Test ROC Curve",
+                    ),
+                    width="stretch",
+                    key="cnn_test_roc",
+                )
+
+        calibration = test_metrics.get("calibration_curve")
+        if calibration:
+            st.plotly_chart(
+                plot_calibration_curve(
+                    np.asarray(calibration["mean_predicted_value"]),
+                    np.asarray(calibration["fraction_of_positives"]),
+                ),
+                width="stretch",
+                key="cnn_test_calibration",
+            )
+            st.caption(
+                "Brier score and reliability curve describe probability error on this test split; "
+                "they do not calibrate the model or establish clinical validity."
+            )
+
+        fingerprint = evaluation.get("dataset_manifest_sha256")
+        split = evaluation.get("split_strategy", "unknown")
+        sample_count = evaluation.get("test_set_size", test_metrics.get("num_samples", "unknown"))
+        st.caption(
+            f"Test samples: {sample_count} · Split: {split} · "
+            f"Dataset manifest SHA-256: {fingerprint or 'not recorded'}"
+        )
+        st.warning(
+            "This is an image-level benchmark evaluation using dataset-provided research labels. "
+            "Writer IDs are unavailable, so it does not establish writer-independent or clinical performance."
+        )
     cnn_meta = load_cnn_metadata()
-    if cnn_meta:
-        val_metrics = cnn_meta.get("val_metrics", {})
-        if val_metrics:
-            col_e1, col_e2, col_e3, col_e4 = st.columns(4)
-            with col_e1:
-                st.metric("Val Accuracy", f"{val_metrics.get('accuracy', 0):.3f}")
-            with col_e2:
-                st.metric("Val Balanced Acc", f"{val_metrics.get('balanced_accuracy', 0):.3f}")
-            with col_e3:
-                st.metric("Val F1 (PD)", f"{val_metrics.get('f1_pd', 0):.3f}")
-            with col_e4:
-                st.metric("Val ROC-AUC", f"{val_metrics.get('roc_auc', 0):.3f}")
-
-            st.markdown("---")
-
-            # Per-class metrics
-            st.markdown("##### Per-Class Metrics (Validation)")
-            per_class_data = [
-                ("LPD", "Precision", val_metrics.get("precision_lpd", 0)),
-                ("LPD", "Recall", val_metrics.get("recall_lpd", 0)),
-                ("LPD", "F1", val_metrics.get("f1_lpd", 0)),
-                ("PD", "Precision", val_metrics.get("precision_pd", 0)),
-                ("PD", "Recall", val_metrics.get("recall_pd", 0)),
-                ("PD", "F1", val_metrics.get("f1_pd", 0)),
-            ]
-
-            for cls_name, metric_name, value in per_class_data:
-                st.metric(f"{cls_name} {metric_name}", f"{value:.3f}")
-
-            # Confusion matrix if available
-            if "confusion_matrix" in val_metrics:
-                st.markdown("---")
-                st.markdown("##### Validation Confusion Matrix")
-                import plotly.graph_objects as go
-                import numpy as np
-                cm = np.array(val_metrics["confusion_matrix"])
-                fig = go.Figure(data=go.Heatmap(
-                    z=cm,
-                    x=["Pred LPD", "Pred PD"],
-                    y=["True LPD", "True PD"],
-                    colorscale="Blues",
-                    showscale=True,
-                    text=[[f"{cm[i, j]}" for j in range(2)] for i in range(2)],
-                    texttemplate="%{text}",
-                    textfont={"size": 16},
-                ))
-                fig.update_layout(height=300, margin=dict(l=80, r=40, t=40, b=60))
-                st.plotly_chart(fig, width="stretch", key="cnn_val_cm")
-        else:
-            st.info("Validation metrics not available in checkpoint.")
-    else:
-        st.info("CNN metadata not available.")
+    val_metrics = (cnn_meta or {}).get("val_metrics", {})
+    if not test_metrics:
+        st.info(
+            "Held-out test metrics are not available. Train the CNN to generate "
+            "`outputs/models/cnn/evaluation_results.json`."
+        )
+    if val_metrics:
+        with st.expander("Validation metrics used for model selection"):
+            st.caption("Validation results are not held-out test results.")
+            st.json(val_metrics)
 
 
 def render_image_processing_tab(result: dict, is_cnn: bool):

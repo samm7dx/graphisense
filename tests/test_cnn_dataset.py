@@ -1,6 +1,7 @@
 """Tests for CNN dataset discovery and handling."""
 
 import tempfile
+import json
 import sys
 from pathlib import Path
 import numpy as np
@@ -13,6 +14,8 @@ if str(_REPO_ROOT) not in sys.path:
 
 from src.models.cnn_dataset import (
     discover_dataset,
+    compute_dataset_fingerprint,
+    save_split_metadata,
     CLASS_TO_IDX,
     SUPPORTED_EXTENSIONS,
 )
@@ -179,6 +182,27 @@ class TestDatasetDiscovery:
 
         with pytest.raises(ValueError, match="Multiple class-folder pairs"):
             discover_dataset(tmp_path)
+
+
+def test_dataset_fingerprint_tracks_image_content_and_labels(tmp_path: Path):
+    """Dataset provenance changes when an input image or its label changes."""
+    image_path = tmp_path / "Potential Dysgraphia" / "sample.jpg"
+    image_path.parent.mkdir()
+    image_path.write_bytes(b"image contents v1")
+
+    original = compute_dataset_fingerprint([image_path], [1], tmp_path)
+    assert compute_dataset_fingerprint([image_path], [1], tmp_path) == original
+    assert compute_dataset_fingerprint([image_path], [0], tmp_path) != original
+    split_path = tmp_path / "split_metadata.json"
+    save_split_metadata(
+        [0], [], [], [image_path], [1], split_path, {}, dataset_root=tmp_path
+    )
+    split_data = json.loads(split_path.read_text(encoding="utf-8"))
+    assert split_data["dataset_manifest_sha256"] == original
+    assert split_data["image_paths"] == [str(image_path.resolve())]
+
+    image_path.write_bytes(b"image contents v2")
+    assert compute_dataset_fingerprint([image_path], [1], tmp_path) != original
 
 
 if __name__ == "__main__":

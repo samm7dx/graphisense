@@ -28,11 +28,13 @@ from src.models.cnn_dataset import (
     get_class_distribution,
     get_transforms,
     save_split_metadata,
+    compute_dataset_fingerprint,
 )
 from src.models.cnn_model import (
     ResNet18Binary,
     count_parameters,
     create_model,
+    load_checkpoint,
     get_model_summary,
     save_checkpoint,
 )
@@ -97,6 +99,7 @@ def validate(
     total = 0
     all_preds = []
     all_targets = []
+    all_probas = []
 
     with torch.no_grad():
         for inputs, targets in dataloader:
@@ -112,6 +115,7 @@ def validate(
 
             all_preds.extend(predicted.cpu().numpy())
             all_targets.extend(targets.cpu().numpy())
+            all_probas.extend(torch.softmax(outputs, dim=1).cpu().numpy())
 
     avg_loss = total_loss / total if total > 0 else 0.0
     accuracy = correct / total if total > 0 else 0.0
@@ -120,7 +124,7 @@ def validate(
     all_preds = np.array(all_preds)
     all_targets = np.array(all_targets)
 
-    metrics = calculate_metrics(all_targets, all_preds)
+    metrics = calculate_metrics(all_targets, all_preds, np.asarray(all_probas))
 
     return avg_loss, accuracy, metrics, all_preds, all_targets
 
@@ -129,11 +133,12 @@ def calculate_metrics(
     y_true: np.ndarray,
     y_pred: np.ndarray,
     y_proba: Optional[np.ndarray] = None,
-) -> Dict[str, float]:
+) -> Dict[str, Any]:
     """Calculate classification metrics."""
     from sklearn.metrics import (
         accuracy_score,
         balanced_accuracy_score,
+        brier_score_loss,
         confusion_matrix,
         f1_score,
         precision_score,
@@ -163,12 +168,10 @@ def calculate_metrics(
     cm = confusion_matrix(y_true, y_pred, labels=[0, 1])
     metrics["confusion_matrix"] = cm.tolist()
 
-    # ROC-AUC if probabilities provided
-    if y_proba is not None and len(np.unique(y_true)) == 2:
-        try:
-            metrics["roc_auc"] = roc_auc_score(y_true, y_proba[:, 1])
-        except Exception:
-            metrics["roc_auc"] = 0.0
+    if y_proba is not None:
+        metrics["brier_score"] = float(brier_score_loss(y_true, y_proba[:, 1]))
+        if len(np.unique(y_true)) == 2:
+            metrics["roc_auc"] = float(roc_auc_score(y_true, y_proba[:, 1]))
 
     return metrics
 
@@ -324,6 +327,9 @@ def train_model(
     )
 
     # Save split metadata
+    dataset_fingerprint = compute_dataset_fingerprint(
+        image_paths, labels, dataset_root
+    )
     split_config = {
         "image_size": image_size,
         "batch_size": batch_size,
@@ -334,14 +340,17 @@ def train_model(
         "pretrained": pretrained,
         "freeze_backbone": freeze_backbone,
         "dropout": dropout,
+        "dataset_manifest_sha256": dataset_fingerprint,
+        "split_strategy": "stratified_image_level",
+        "writer_independent": False,
     }
     save_split_metadata(
         train_indices, val_indices, test_indices,
         image_paths, labels,
         output_dir / "split_metadata.json",
         split_config,
+        dataset_root=dataset_root,
     )
-
     # Create model
     print("Creating model...")
     model = create_model(
@@ -439,6 +448,9 @@ def train_model(
                     "freeze_backbone": freeze_backbone,
                     "dropout": dropout,
                     "seed": seed,
+                    "dataset_manifest_sha256": dataset_fingerprint,
+                    "split_strategy": "stratified_image_level",
+                    "writer_independent": False,
                 },
                 output_path=checkpoints_dir / "best_model.pt",
                 training_history=training_history,
@@ -474,13 +486,12 @@ def train_model(
 
     # Evaluate on test set
     print("\nEvaluating on test set...")
+    model, best_checkpoint = load_checkpoint(
+        checkpoints_dir / "best_model.pt", device=device
+    )
     test_loss, test_acc, test_metrics, test_preds, test_targets = validate(
         model, test_loader, criterion, device
     )
-
-    # Get test probabilities for ROC-AUC
-    test_probas, _ = predict_proba(model, test_loader, device)
-    test_metrics["roc_auc"] = test_metrics.get("roc_auc", 0.0)
 
     print(f"Test Loss: {test_loss:.4f} | Test Acc: {test_acc:.4f}")
     print(f"Test Balanced Acc: {test_metrics['balanced_accuracy']:.4f}")
@@ -496,8 +507,13 @@ def train_model(
         "test_targets": test_targets.tolist(),
         "best_epoch": best_epoch,
         "best_val_loss": best_val_loss,
+        "evaluated_checkpoint_epoch": best_checkpoint["epoch"],
         "total_epochs": epoch,
         "total_time_seconds": total_time,
+        "dataset_root": str(Path(dataset_root).resolve()),
+        "dataset_manifest_sha256": dataset_fingerprint,
+        "split_strategy": "stratified_image_level",
+        "writer_independent": False,
     }
 
     with open(output_dir / "evaluation_results.json", "w") as f:
