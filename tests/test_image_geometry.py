@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 from streamlit.testing.v1 import AppTest
+from PIL import Image
 
 from app.pipeline_handler import run_app_inference
 from app.services.inference_service import (
@@ -18,6 +19,7 @@ from src.models.cnn_paths import resolve_cnn_checkpoint
 from src.models.image_geometry import (
     assess_image_geometry,
     geometry_bounds_from_dimensions,
+    geometry_bounds_from_paths,
 )
 from src.models.inference import DEFAULT_METADATA_PATH, DEFAULT_MODEL_PATH
 
@@ -55,6 +57,19 @@ def test_geometry_check_uses_observed_training_bounds():
     assert full_page["within_training_geometry"] is False
     assert "Treat this prediction as unreliable" in full_page["warning"]
     assert "height 100-200 px" in full_page["warning"]
+
+
+def test_training_geometry_respects_exif_orientation(tmp_path):
+    image_path = tmp_path / "oriented.jpg"
+    exif = Image.Exif()
+    exif[274] = 8
+    Image.new("RGB", (96, 48), color="white").save(image_path, exif=exif)
+
+    bounds = geometry_bounds_from_paths([image_path])
+
+    assert bounds["width_px"] == {"min": 48, "max": 48}
+    assert bounds["height_px"] == {"min": 96, "max": 96}
+    assert bounds["aspect_ratio"] == {"min": 0.5, "max": 0.5}
 
 
 def test_missing_training_geometry_warns_instead_of_silently_passing():

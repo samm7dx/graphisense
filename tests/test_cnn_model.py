@@ -1,6 +1,7 @@
 import pytest
 import torch
 from PIL import Image
+from torchvision import transforms
 
 from src.models.cnn_inference import CNNInference
 from src.models.cnn_model import (
@@ -64,13 +65,27 @@ def test_efficientnet_b0_frozen_backbone_and_checkpoint_round_trip(tmp_path):
 
     image_path = tmp_path / "line.png"
     Image.new("RGB", (96, 48), color="white").save(image_path)
-    result = CNNInference(
+    inference = CNNInference(
         checkpoint_path,
         device="cpu",
         image_size=64,
-    ).predict(image_path)
+    )
+    result = inference.predict(image_path)
     assert result["model_type"] == "EfficientNet-B0"
     assert set(result["class_probabilities"]) == {"LPD", "PD"}
+
+    oriented_path = tmp_path / "oriented.jpg"
+    exif = Image.Exif()
+    exif[274] = 8
+    Image.new("RGB", (96, 48), color="white").save(oriented_path, exif=exif)
+    inference.transform = transforms.ToTensor()
+    assert inference.preprocess_image(oriented_path).shape == (1, 3, 96, 48)
+    oriented_result = inference.predict(oriented_path)
+    assert oriented_result["input_domain"]["image_geometry"] == {
+        "width_px": 48,
+        "height_px": 96,
+        "aspect_ratio": 0.5,
+    }
 
 
 def test_create_model_rejects_unknown_architecture():

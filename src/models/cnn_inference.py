@@ -9,7 +9,7 @@ from typing import Any, Dict, List, Optional, Tuple, Union
 
 import numpy as np
 import torch
-from PIL import Image
+from PIL import Image, ImageOps
 
 # Ensure repository root is on sys.path
 _REPO_ROOT = Path(__file__).resolve().parent.parent.parent
@@ -97,8 +97,8 @@ class CNNInference:
         if path.stat().st_size == 0:
             raise ValueError(f"Image file is empty: {path}")
 
-        # Load image
-        pil_image = Image.open(path).convert("RGB")
+        with Image.open(path) as image:
+            pil_image = ImageOps.exif_transpose(image).convert("RGB")
 
         # Apply transforms
         tensor = self.transform(pil_image)
@@ -136,7 +136,7 @@ class CNNInference:
             "PD": float(probabilities[1]),
         }
         with Image.open(image_path) as image:
-            width, height = image.size
+            width, height = ImageOps.exif_transpose(image).size
         input_domain = assess_image_geometry(
             width,
             height,
