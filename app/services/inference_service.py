@@ -71,7 +71,7 @@ def run_cnn_inference(
         result["features_used"] = {}  # CNN doesn't use explicit features
         result["all_extracted_features"] = {}
         result["model_metadata"] = {
-            "model_type": "ResNet-18",
+            "model_type": result["model_type"],
             "feature_set_name": "CNN (learned features)",
             "n_training_samples": "N/A",
         }
@@ -100,9 +100,17 @@ def _inspect_cnn_checkpoint(
             return False, "Incompatible class mapping", None
 
         config = checkpoint.get("config", {})
+        architecture = config.get("architecture", "resnet18")
+        model_type = {
+            "resnet18": "ResNet-18",
+            "efficientnet_b0": "EfficientNet-B0",
+        }.get(architecture)
+        if model_type is None:
+            return False, f"Unsupported CNN architecture: {architecture}", None
         training_history = checkpoint.get("training_history", {})
         metadata = {
-            "model_type": "ResNet-18",
+            "model_type": model_type,
+            "feature_dim": 1280 if architecture == "efficientnet_b0" else 512,
             "pretrained": config.get("pretrained", True),
             "image_size": config.get("image_size", 224),
             "dropout": config.get("dropout", 0.3),

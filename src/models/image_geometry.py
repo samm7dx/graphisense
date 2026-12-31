@@ -5,7 +5,7 @@ from math import isfinite
 from pathlib import Path
 from typing import Any
 
-from PIL import Image
+from PIL import Image, ImageOps
 
 
 def geometry_bounds_from_dimensions(
@@ -37,7 +37,7 @@ def geometry_bounds_from_paths(
     dimensions = []
     for image_path in image_paths:
         with Image.open(image_path) as image:
-            dimensions.append(image.size)
+            dimensions.append(ImageOps.exif_transpose(image).size)
     return geometry_bounds_from_dimensions(dimensions)
 
 

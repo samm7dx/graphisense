@@ -137,11 +137,11 @@ def render_cnn_model_architecture_tab():
         st.markdown("---")
         st.markdown("**Architecture Details**")
         st.markdown(f"""
-        - **Base Model**: ResNet-18 (pretrained on ImageNet: {cnn_meta.get('pretrained', True)})
+        - **Base Model**: {cnn_meta.get('model_type', 'ResNet-18')} (pretrained on ImageNet: {cnn_meta.get('pretrained', True)})
         - **Input Resolution**: {cnn_meta.get('image_size', 224)}×{cnn_meta.get('image_size', 224)} RGB
         - **Backbone Frozen**: {cnn_meta.get('freeze_backbone', False)}
         - **Dropout Rate**: {cnn_meta.get('dropout', 0.3)}
-        - **Final Layer**: Linear(512 → 2) for binary classification (PD/LPD)
+        - **Final Layer**: Linear({cnn_meta.get('feature_dim', 512)} → 2) for binary classification (PD/LPD)
         - **Training Epochs**: {cnn_meta.get('training_epochs', 0)}
         - **Best Validation Loss**: {cnn_meta.get('val_loss', 'N/A'):.4f}
         """)

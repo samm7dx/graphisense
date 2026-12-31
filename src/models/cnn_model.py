@@ -1,7 +1,4 @@
-"""CNN Model module for GraphiSense.
-
-ResNet-18 transfer learning implementation for binary handwriting classification.
-"""
+"""CNN model architectures for transfer learning on handwriting images."""
 
 import sys
 from pathlib import Path
@@ -10,6 +7,7 @@ from typing import Any, Dict, List, Optional, Tuple, Union
 import torch
 import torch.nn as nn
 from torchvision import models
+from torchvision.models import EfficientNet_B0_Weights
 
 # Ensure repository root is on sys.path
 _REPO_ROOT = Path(__file__).resolve().parent.parent.parent
@@ -36,6 +34,12 @@ class ResNet18Binary(nn.Module):
             dropout: Dropout rate before the final layer.
         """
         super().__init__()
+
+        self.architecture = "resnet18"
+        self.architecture_label = "ResNet-18"
+        self.num_classes = num_classes
+        self.head_prefix = "fc."
+        self.freeze_backbone = freeze_backbone
 
         # Load ResNet-18
         if pretrained:
@@ -75,6 +79,13 @@ class ResNet18Binary(nn.Module):
         """Forward pass."""
         return self.backbone(x)
 
+    def train(self, mode: bool = True):
+        super().train(mode)
+        if self.freeze_backbone:
+            self.backbone.eval()
+            self.backbone.fc.train(mode)
+        return self
+
     def get_features(self, x: torch.Tensor) -> torch.Tensor:
         """Extract features before the final classification layer."""
         x = self.backbone.conv1(x)
@@ -92,14 +103,59 @@ class ResNet18Binary(nn.Module):
         return x
 
 
+class EfficientNetB0Binary(nn.Module):
+    """EfficientNet-B0 with a linear binary-classification head."""
+
+    def __init__(
+        self,
+        num_classes: int = 2,
+        pretrained: bool = True,
+        freeze_backbone: bool = False,
+        dropout: float = 0.0,
+    ):
+        super().__init__()
+        self.architecture = "efficientnet_b0"
+        self.architecture_label = "EfficientNet-B0"
+        self.num_classes = num_classes
+        self.head_prefix = "classifier."
+        self.freeze_backbone = freeze_backbone
+
+        weights = EfficientNet_B0_Weights.IMAGENET1K_V1 if pretrained else None
+        self.backbone = models.efficientnet_b0(weights=weights)
+        in_features = self.backbone.classifier[1].in_features
+        if dropout > 0:
+            self.backbone.classifier = nn.Sequential(
+                nn.Dropout(dropout),
+                nn.Linear(in_features, num_classes),
+            )
+        else:
+            self.backbone.classifier = nn.Linear(in_features, num_classes)
+        self.pretrained = pretrained
+
+        if freeze_backbone:
+            for name, param in self.backbone.named_parameters():
+                param.requires_grad = name.startswith(self.head_prefix)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return self.backbone(x)
+
+    def train(self, mode: bool = True):
+        super().train(mode)
+        if self.freeze_backbone:
+            self.backbone.eval()
+            self.backbone.classifier.train(mode)
+        return self
+
+
 def create_model(
     num_classes: int = 2,
     pretrained: bool = True,
     freeze_backbone: bool = False,
     dropout: float = 0.0,
     device: Optional[Union[str, torch.device]] = None,
-) -> ResNet18Binary:
-    """Factory function to create a ResNet18Binary model.
+    architecture: str = "resnet18",
+) -> nn.Module:
+    """Create a supported binary classifier with the requested pretrained backbone.
 
     Args:
         num_classes: Number of output classes.
@@ -109,14 +165,27 @@ def create_model(
         device: Device to place the model on.
 
     Returns:
-        Initialized ResNet18Binary model.
+        Initialized model.
     """
-    model = ResNet18Binary(
-        num_classes=num_classes,
-        pretrained=pretrained,
-        freeze_backbone=freeze_backbone,
-        dropout=dropout,
-    )
+    if architecture == "resnet18":
+        model = ResNet18Binary(
+            num_classes=num_classes,
+            pretrained=pretrained,
+            freeze_backbone=freeze_backbone,
+            dropout=dropout,
+        )
+    elif architecture == "efficientnet_b0":
+        model = EfficientNetB0Binary(
+            num_classes=num_classes,
+            pretrained=pretrained,
+            freeze_backbone=freeze_backbone,
+            dropout=dropout,
+        )
+    else:
+        raise ValueError(
+            f"Unsupported architecture: {architecture!r}. "
+            "Choose 'resnet18' or 'efficientnet_b0'."
+        )
 
     if device is not None:
         model = model.to(device)
@@ -128,7 +197,7 @@ def load_checkpoint(
     checkpoint_path: Union[str, Path],
     device: Optional[Union[str, torch.device]] = None,
     num_classes: int = 2,
-) -> Tuple[ResNet18Binary, Dict[str, Any]]:
+) -> Tuple[nn.Module, Dict[str, Any]]:
     """Load a model checkpoint.
 
     Args:
@@ -170,6 +239,7 @@ def load_checkpoint(
     config = checkpoint.get("config", {})
     dropout = config.get("dropout", 0.0)
     freeze_backbone = config.get("freeze_backbone", False)
+    architecture = config.get("architecture", "resnet18")
 
     # Create model with matching architecture
     model = create_model(
@@ -178,6 +248,7 @@ def load_checkpoint(
         freeze_backbone=freeze_backbone,
         dropout=dropout,
         device=device,
+        architecture=architecture,
     )
 
     # Load state dict
@@ -188,7 +259,7 @@ def load_checkpoint(
 
 
 def save_checkpoint(
-    model: ResNet18Binary,
+    model: nn.Module,
     optimizer: torch.optim.Optimizer,
     epoch: int,
     train_loss: float,
@@ -243,13 +314,20 @@ def count_parameters(model: nn.Module) -> Dict[str, int]:
     }
 
 
-def get_model_summary(model: ResNet18Binary) -> Dict[str, Any]:
+def get_model_summary(model: nn.Module) -> Dict[str, Any]:
     """Get a summary of the model architecture."""
     params = count_parameters(model)
+    head_prefix = getattr(model, "head_prefix", "")
+    backbone = getattr(model, "backbone", model)
+    backbone_parameters = [
+        param
+        for name, param in backbone.named_parameters()
+        if not head_prefix or not name.startswith(head_prefix)
+    ]
     return {
-        "architecture": "ResNet-18",
-        "pretrained": model.pretrained,
-        "num_classes": model.backbone.fc.out_features if not isinstance(model.backbone.fc, nn.Sequential) else model.backbone.fc[-1].out_features,
+        "architecture": getattr(model, "architecture_label", model.__class__.__name__),
+        "pretrained": getattr(model, "pretrained", False),
+        "num_classes": getattr(model, "num_classes", None),
         "parameters": params,
-        "backbone_frozen": not any(p.requires_grad for p in model.backbone.parameters() if p is not list(model.backbone.fc.parameters())[0]),
+        "backbone_frozen": not any(param.requires_grad for param in backbone_parameters),
     }
