@@ -57,11 +57,12 @@ def render_methodology_page():
     The Random Forest uses a **reduced subset of 9 features** (ink_density, centroid_x_norm, centroid_y_norm, active_row_ratio, component_aspect_ratio_mean, component_aspect_ratio_std, stroke_width_mean, stroke_width_median, stroke_width_std) for inference.
     """)
 
-    st.markdown("### 🧠 CNN/ResNet-18 Pipeline (Advanced Analysis)")
+    st.markdown("### 🧠 Pretrained CNN Pipeline (Advanced Analysis)")
     st.markdown("""
-    - **Architecture**: ResNet-18 with pretrained ImageNet weights
+    - **Architecture**: ResNet-18 (default) or EfficientNet-B0 with pretrained ImageNet-1K V1 weights
     - **Input**: 224×224 RGB, ImageNet normalization (mean=[0.485,0.456,0.406], std=[0.229,0.224,0.225])
-    - **Head**: Linear(512→2) for binary classification (PD/LPD)
+    - **Head**: Linear(512→2) for ResNet-18 or Linear(1280→2) for EfficientNet-B0
+    - **Backbone freezing**: Select with `--freeze-backbone` during training
     - **Training**: AdamW optimizer, cross-entropy loss, ReduceLROnPlateau scheduler
     - **Early stopping**: Patience=10, min_delta=1e-4
     - **Checkpointing**: Best model by validation loss

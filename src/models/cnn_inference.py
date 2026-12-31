@@ -35,6 +35,10 @@ IDX_TO_LABEL = {0: "LPD", 1: "PD"}
 LABEL_TO_IDX = {"LPD": 0, "PD": 1}
 
 SUPPORTED_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff", ".webp"}
+MODEL_TYPE_NAMES = {
+    "resnet18": "ResNet-18",
+    "efficientnet_b0": "EfficientNet-B0",
+}
 
 
 class CNNInference:
@@ -138,12 +142,13 @@ class CNNInference:
             height,
             self.metadata.get("config", {}).get("training_image_geometry"),
         )
+        architecture = self.metadata.get("config", {}).get("architecture", "resnet18")
 
         result = {
             "image_path": str(Path(image_path).resolve()),
             "predicted_label": predicted_label,
             "predicted_class_index": predicted_idx,
-            "model_type": "ResNet-18",
+            "model_type": MODEL_TYPE_NAMES[architecture],
             "checkpoint": str(self.checkpoint_path),
             "device": str(self.device),
             "image_size": self.image_size,
@@ -250,12 +255,14 @@ def get_cnn_metadata() -> Optional[Dict[str, Any]]:
     try:
         checkpoint = torch.load(checkpoint_path, map_location="cpu", weights_only=False)
         config = checkpoint.get("config", {})
+        architecture = config.get("architecture", "resnet18")
         val_metrics = checkpoint.get("val_metrics", {})
         epoch = checkpoint.get("epoch", 0)
         training_history = checkpoint.get("training_history", {})
 
         return {
-            "model_type": "ResNet-18",
+            "model_type": MODEL_TYPE_NAMES[architecture],
+            "feature_dim": 1280 if architecture == "efficientnet_b0" else 512,
             "pretrained": config.get("pretrained", True),
             "image_size": config.get("image_size", 224),
             "dropout": config.get("dropout", 0.3),

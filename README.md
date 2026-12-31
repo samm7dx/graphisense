@@ -48,7 +48,7 @@ GraphiSense is an experimental academic research prototype designed to investiga
 | **Language & Runtime** | Python 3.10+ (tested on 3.10–3.13) |
 | **Computer Vision** | OpenCV (`opencv-python`), NumPy |
 | **Machine Learning** | Scikit-Learn, SciPy |
-| **Deep Learning** | PyTorch, Torchvision (ResNet-18 transfer learning) |
+| **Deep Learning** | PyTorch, Torchvision (ResNet-18 and EfficientNet-B0 transfer learning) |
 | **Data Engineering** | Pandas |
 | **Visualization** | Matplotlib, Plotly |
 | **Web Interface** | Streamlit |
@@ -146,16 +146,16 @@ GraphiSense executes a modular CV/ML pipeline with two analysis modes:
    - Loads frozen pipeline + metadata, no refitting
    - Returns class probabilities mapped to `LPD`/`PD`
 
-### Mode B: Advanced Analysis — CNN / ResNet-18
+### Mode B: Advanced Analysis — Pretrained CNN
 
 3. **CNN Dataset & Transforms** (`src/models/cnn_dataset.py`):
    - Discovers nested dataset structures, maps `PD`/`LPD` → 1/0
    - ImageNet normalization + augmentations (flip, rotation, color jitter)
    - Stratified image-level train/val/test splits; writer IDs are not available
 
-4. **ResNet-18 Transfer Learning** (`src/models/cnn_model.py`):
-   - Pretrained ImageNet weights, binary classification head
-   - Configurable backbone freezing, dropout, device placement
+4. **ImageNet Transfer Learning** (`src/models/cnn_model.py`):
+   - ResNet-18 (default) or EfficientNet-B0 with official Torchvision ImageNet-1K V1 weights
+   - Binary classification head, configurable backbone freezing, dropout, and device placement
 
 5. **Training & Checkpointing** (`src/models/cnn_train.py`):
    - AdamW, cross-entropy, ReduceLROnPlateau
@@ -173,7 +173,7 @@ GraphiSense executes a modular CV/ML pipeline with two analysis modes:
 
 ### Interactive Application Interface (`app/main.py`)
 
-- **Dual-mode interface**: Basic (RF) / Advanced (CNN/ResNet-18)
+- **Dual-mode interface**: Basic (RF) / Advanced (pretrained CNN)
 - **Real-time model availability** indicators
 - **Clean, expandable results layout**:
   - Prediction output first: class, probabilities, compact original/binary previews (320px)
@@ -210,8 +210,11 @@ python -m pip install -r requirements.txt
 python -m src.features.build_feature_dataset
 python -m src.models.train_evaluate
 
-# 5. (Optional) Train CNN on the full consolidated dataset
+# 5. (Optional) Train the default ResNet-18
 python -m src.models.cnn_train --output-dir outputs/models/cnn
+
+# Or train an EfficientNet-B0 CNN separately (this does not replace the app's default checkpoint)
+python -m src.models.cnn_train --architecture efficientnet_b0 --freeze-backbone --output-dir outputs/models/cnn_efficientnet_b0
 
 # 6. Launch app
 python -m streamlit run app/main.py

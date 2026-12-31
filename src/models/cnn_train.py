@@ -32,7 +32,6 @@ from src.models.cnn_dataset import (
     compute_dataset_fingerprint,
 )
 from src.models.cnn_model import (
-    ResNet18Binary,
     count_parameters,
     create_model,
     load_checkpoint,
@@ -223,8 +222,9 @@ def train_model(
     gradient_clip: Optional[float] = 1.0,
     num_workers: int = 0,
     device: Optional[Union[str, torch.device]] = None,
+    architecture: str = "resnet18",
 ) -> Dict[str, Any]:
-    """Train a ResNet-18 model on the handwriting dataset.
+    """Train an ImageNet-pretrained CNN on the handwriting dataset.
 
     Args:
         dataset_root: Root directory of the dataset.
@@ -246,6 +246,7 @@ def train_model(
         gradient_clip: Gradient clipping value.
         num_workers: DataLoader workers.
         device: Device to train on.
+        architecture: Backbone architecture, either resnet18 or efficientnet_b0.
 
     Returns:
         Dictionary with training results and paths.
@@ -342,6 +343,7 @@ def train_model(
         "val_ratio": val_ratio,
         "test_ratio": test_ratio,
         "seed": seed,
+        "architecture": architecture,
         "pretrained": pretrained,
         "freeze_backbone": freeze_backbone,
         "dropout": dropout,
@@ -365,6 +367,7 @@ def train_model(
         freeze_backbone=freeze_backbone,
         dropout=dropout,
         device=device,
+        architecture=architecture,
     )
 
     summary = get_model_summary(model)
@@ -454,6 +457,7 @@ def train_model(
                     "freeze_backbone": freeze_backbone,
                     "dropout": dropout,
                     "seed": seed,
+                    "architecture": architecture,
                     "dataset_manifest_sha256": dataset_fingerprint,
                     "training_image_geometry": training_image_geometry,
                     "split_strategy": "stratified_image_level",
@@ -552,7 +556,7 @@ def main():
     """CLI entry point for training."""
     import argparse
 
-    parser = argparse.ArgumentParser(description="Train ResNet-18 for GraphiSense")
+    parser = argparse.ArgumentParser(description="Train a pretrained CNN for GraphiSense")
     parser.add_argument("--dataset-root", type=str, default=str(DEFAULT_DATASET_ROOT),
                         help="Dataset root directory")
     parser.add_argument("--output-dir", type=str, default="outputs/models/cnn",
@@ -566,6 +570,12 @@ def main():
     parser.add_argument("--val-ratio", type=float, default=0.15, help="Val ratio")
     parser.add_argument("--test-ratio", type=float, default=0.15, help="Test ratio")
     parser.add_argument("--seed", type=int, default=42, help="Random seed")
+    parser.add_argument(
+        "--architecture",
+        choices=("resnet18", "efficientnet_b0"),
+        default="resnet18",
+        help="ImageNet-pretrained backbone",
+    )
     parser.add_argument("--pretrained", action="store_true", default=True,
                         help="Use pretrained weights")
     parser.add_argument("--no-pretrained", action="store_false", dest="pretrained",
@@ -597,6 +607,7 @@ def main():
         patience=args.patience,
         num_workers=args.num_workers,
         device=args.device,
+        architecture=args.architecture,
     )
 
     print(f"\nTraining complete. Results saved to {args.output_dir}")
